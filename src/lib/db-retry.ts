@@ -32,7 +32,7 @@ function shouldReconnect(error: unknown): boolean {
 }
 
 /** Retries transient Neon/Prisma connectivity and pool-timeout failures (incl. cold start). */
-export async function withDbRetry<T>(fn: () => Promise<T>, attempts = 6): Promise<T> {
+export async function withDbRetry<T>(fn: () => Promise<T>, attempts = 8): Promise<T> {
   let lastError: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
@@ -51,9 +51,10 @@ export async function withDbRetry<T>(fn: () => Promise<T>, attempts = 6): Promis
         }
       }
 
-      // Exponential backoff with floor so cold-start wakes get ~0.8s → ~12s total wait.
-      const delayMs = Math.min(800 * 2 ** i, 8000);
-      await new Promise((r) => setTimeout(r, delayMs));
+      // Exponential backoff + jitter so parallel retries don't stampede Neon wake-ups.
+      const base = Math.min(800 * 2 ** i, 10000);
+      const jitter = Math.floor(Math.random() * 400);
+      await new Promise((r) => setTimeout(r, base + jitter));
     }
   }
   throw lastError;

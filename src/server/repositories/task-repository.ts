@@ -35,7 +35,7 @@ export type TaskListItem = Prisma.TaskGetPayload<{ select: typeof taskListSelect
 export type TaskScope = "all" | "mine" | "open" | "board";
 
 export function openTaskWhere(): Prisma.TaskWhereInput {
-  return { assigneeId: null, isArchived: false, status: { notIn: CLOSED_STATUSES } };
+  return { assigneeId: null, isArchived: false, status: "NOT_STARTED" };
 }
 
 export function overdueWhere(now = new Date()): Prisma.TaskWhereInput {

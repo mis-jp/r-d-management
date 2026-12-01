@@ -44,9 +44,20 @@ export default async function ReportsPage({
   const created = r.createdVsCompleted.reduce((s, b) => s + b.created, 0);
   const employeesWithTasks = r.byEmployee.filter((e) => e.periodTotal > 0);
 
+  const periodQuiet = created === 0 && r.totals.completed === 0;
+
   return (
     <>
       {header}
+      {periodQuiet && (
+        <Card className="mb-4">
+          <EmptyState
+            icon={<BarChart3 />}
+            title={`No activity in ${range.label.toLowerCase()}`}
+            description="Created and completed counts are zero for this range. Status and priority charts below still show the current department snapshot."
+          />
+        </Card>
+      )}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <StatCard label="Created" value={created} icon={<BarChart3 />} tone="brand" hint={range.label} />
         <StatCard label="Completed" value={r.totals.completed} icon={<CheckCircle2 />} tone="emerald" hint={range.label} />

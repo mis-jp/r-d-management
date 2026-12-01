@@ -1,3 +1,5 @@
+"use client";
+
 import type { Priority, TaskStatus } from "@prisma/client";
 import {
   ArrowDown,
@@ -12,10 +14,13 @@ import {
   Hand,
   Minus,
 } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { startOfDay } from "date-fns";
 import { PRIORITY_LABELS, STATUS_LABELS } from "@/lib/constants";
 import { cn, formatDate } from "@/lib/utils";
 import { Badge } from "@/components/ui/misc";
-import { startOfDay } from "date-fns";
+
+const subscribe = () => () => {};
 
 const statusStyles: Record<TaskStatus, { cls: string; Icon: typeof CircleDot }> = {
   NOT_STARTED: { cls: "border-slate-200 bg-slate-50 text-slate-700", Icon: CircleDashed },
@@ -80,8 +85,27 @@ export function DueDate({
   status: TaskStatus;
   className?: string;
 }) {
+  const mounted = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
+
   if (!date) return <span className={cn("text-slate-400", className)}>No due date</span>;
+
+  const iso = date instanceof Date ? date.toISOString() : String(date);
+
+  // Date labels and overdue both depend on viewer timezone — wait until mount.
+  if (!mounted) {
+    return (
+      <span className={cn("text-slate-600", className)} suppressHydrationWarning>
+        {iso.slice(0, 10)}
+      </span>
+    );
+  }
+
   const overdue = status !== "COMPLETED" && status !== "CANCELLED" && date < startOfDay(new Date());
+
   return (
     <span className={cn(overdue ? "font-semibold text-red-600" : "text-slate-600", className)}>
       {formatDate(date)}

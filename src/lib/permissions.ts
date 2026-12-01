@@ -1,5 +1,4 @@
 import type { Role, TaskStatus } from "@prisma/client";
-import { CLOSED_STATUSES } from "./constants";
 
 type Actor = { id: string; role: Role };
 type TaskAccessFields = {
@@ -10,9 +9,12 @@ type TaskAccessFields = {
 
 export const isAdmin = (user: Actor) => user.role === "ADMIN";
 
-/** OPEN is an assignment state: unassigned, active, and not archived. */
+/**
+ * OPEN / claimable: unassigned, Not Started, and not archived.
+ * In Progress / In Review / On Hold must be assigned (or returned to OPEN which resets status).
+ */
 export function isOpenTask(task: TaskAccessFields): boolean {
-  return task.assigneeId === null && !task.isArchived && !CLOSED_STATUSES.includes(task.status);
+  return task.assigneeId === null && !task.isArchived && task.status === "NOT_STARTED";
 }
 
 /** Admins see everything; employees see their own tasks and claimable OPEN tasks. */

@@ -227,22 +227,26 @@ export async function updateOwnProfile(actor: SessionUser, input: z.infer<typeof
 
 /** Returns the new session version so the caller can re-issue the current session cookie. */
 export async function changeOwnPassword(actor: SessionUser, currentPassword: string, newPassword: string) {
-  const user = await db.user.findUniqueOrThrow({ where: { id: actor.id }, select: { passwordHash: true } });
+  const user = await withDbRetry(() =>
+    db.user.findUniqueOrThrow({ where: { id: actor.id }, select: { passwordHash: true } }),
+  );
   if (!(await verifyPassword(currentPassword, user.passwordHash))) {
     throw invalid("Your current password is incorrect.");
   }
   const passwordHash = await hashPassword(newPassword);
-  return db.$transaction(async (tx) => {
-    const updated = await tx.user.update({
-      where: { id: actor.id },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
-      select: { sessionVersion: true },
-    });
-    await logActivity(tx, { actorId: actor.id, subjectUserId: actor.id, action: "PASSWORD_CHANGED" });
-    return updated.sessionVersion;
-  });
+  return withDbRetry(() =>
+    db.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: actor.id },
+        data: { passwordHash, sessionVersion: { increment: 1 } },
+        select: { sessionVersion: true },
+      });
+      await logActivity(tx, { actorId: actor.id, subjectUserId: actor.id, action: "PASSWORD_CHANGED" });
+      return updated.sessionVersion;
+    }),
+  );
 }
 
 export function getOwnProfile(userId: string) {
-  return db.user.findUniqueOrThrow({ where: { id: userId }, select: userPublicSelect });
+  return withDbRetry(() => db.user.findUniqueOrThrow({ where: { id: userId }, select: userPublicSelect }));
 }

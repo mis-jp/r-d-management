@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { Pagination } from "@/components/shared/pagination";
+import { LocalTime } from "@/components/shared/local-time";
 import { DueDate, OpenBadge, PriorityBadge, TagChip } from "@/components/tasks/badges";
 import { ClaimButton } from "@/components/tasks/claim-button";
 import { TaskFilters } from "@/components/tasks/task-filters";
@@ -136,7 +137,9 @@ function OpenTaskCard({ task, isAdmin }: { task: TaskListItem; isAdmin: boolean 
         </div>
         <div className="col-span-2 text-slate-500">
           <dt className="inline">Published </dt>
-          <dd className="inline">{formatDate(task.createdAt)}</dd>
+          <dd className="inline">
+            <LocalTime value={task.createdAt} />
+          </dd>
         </div>
       </dl>
       <div className="mt-auto flex justify-end gap-2 pt-4">

@@ -9,8 +9,11 @@ const open = { assigneeId: null, status: "NOT_STARTED" as const, isArchived: fal
 const mine = { assigneeId: "e1", status: "IN_PROGRESS" as const, isArchived: false };
 
 describe("permissions", () => {
-  it("OPEN means unassigned, active and not archived", () => {
+  it("OPEN means unassigned Not Started work that is not archived", () => {
     expect(isOpenTask(open)).toBe(true);
+    expect(isOpenTask({ ...open, status: "IN_PROGRESS" })).toBe(false);
+    expect(isOpenTask({ ...open, status: "IN_REVIEW" })).toBe(false);
+    expect(isOpenTask({ ...open, status: "ON_HOLD" })).toBe(false);
     expect(isOpenTask({ ...open, status: "COMPLETED" })).toBe(false);
     expect(isOpenTask({ ...open, status: "CANCELLED" })).toBe(false);
     expect(isOpenTask({ ...open, isArchived: true })).toBe(false);
@@ -21,6 +24,7 @@ describe("permissions", () => {
     expect(canViewTask(emp, mine)).toBe(true);
     expect(canViewTask(other, mine)).toBe(false);
     expect(canViewTask(other, open)).toBe(true);
+    expect(canViewTask(other, { ...open, status: "IN_PROGRESS" })).toBe(false);
     expect(canViewTask(emp, { ...mine, isArchived: true })).toBe(false);
     expect(canViewTask(admin, { ...mine, isArchived: true })).toBe(true);
   });
@@ -34,6 +38,7 @@ describe("permissions", () => {
 
   it("only employees can claim, and only OPEN tasks", () => {
     expect(canClaim(emp, open)).toBe(true);
+    expect(canClaim(emp, { ...open, status: "IN_REVIEW" })).toBe(false);
     expect(canClaim(admin, open)).toBe(false);
     expect(canClaim(other, mine)).toBe(false);
   });

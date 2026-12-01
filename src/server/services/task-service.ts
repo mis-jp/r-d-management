@@ -1,6 +1,7 @@
 import "server-only";
 import type { TaskStatus } from "@prisma/client";
 import { db, type TxClient } from "@/lib/db";
+import { withDbRetry } from "@/lib/db-retry";
 import type { SessionUser } from "@/lib/auth/session";
 import { CLOSED_STATUSES, EMPLOYEE_STATUSES, STATUS_LABELS, TAG_COLORS } from "@/lib/constants";
 import { conflict, forbidden, invalid, notFound } from "@/lib/errors";
@@ -252,13 +253,17 @@ export async function returnTaskToOpen(actor: SessionUser, taskId: string, reaso
       throw invalid("Completed or cancelled tasks must be reopened before returning them to OPEN.");
     }
 
-    await tx.task.update({ where: { id: task.id }, data: { assigneeId: null, claimedAt: null } });
+    // Reset to Not Started so the task is claimable again under OPEN rules.
+    await tx.task.update({
+      where: { id: task.id },
+      data: { assigneeId: null, claimedAt: null, status: "NOT_STARTED", progress: 0, completedAt: null },
+    });
     await logActivity(tx, {
       actorId: actor.id,
       taskId: task.id,
       action: "RETURNED_TO_OPEN",
-      oldValue: { assignee: task.assignee },
-      newValue: { reason: reason ?? null },
+      oldValue: { assignee: task.assignee, status: task.status, progress: task.progress },
+      newValue: { reason: reason ?? null, status: "NOT_STARTED", progress: 0 },
     });
     await notify(tx, {
       recipientIds: [task.assigneeId],
@@ -298,7 +303,7 @@ export async function claimTask(actor: SessionUser, taskId: string) {
   return db.$transaction(async (tx) => {
     const now = new Date();
     const result = await tx.task.updateMany({
-      where: { id: taskId, assigneeId: null, isArchived: false, status: { notIn: CLOSED_STATUSES } },
+      where: { id: taskId, assigneeId: null, isArchived: false, status: "NOT_STARTED" },
       data: { assigneeId: actor.id, claimedAt: now },
     });
     if (result.count !== 1) {
@@ -541,10 +546,12 @@ export async function removeAttachment(actor: SessionUser, attachmentId: string)
 
 /** Used by the download route: returns attachment metadata only when the viewer may see the task. */
 export async function getAttachmentForViewer(viewer: SessionUser, attachmentId: string) {
-  const attachment = await db.attachment.findUnique({
-    where: { id: attachmentId },
-    include: { task: { select: { assigneeId: true, status: true, isArchived: true } } },
-  });
+  const attachment = await withDbRetry(() =>
+    db.attachment.findUnique({
+      where: { id: attachmentId },
+      include: { task: { select: { assigneeId: true, status: true, isArchived: true } } },
+    }),
+  );
   if (!attachment || !canViewTask(viewer, attachment.task)) return null;
   return attachment;
 }

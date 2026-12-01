@@ -15,8 +15,10 @@ function datasourceUrl(): string | undefined {
   try {
     const url = new URL(raw);
     if (!url.searchParams.has("pgbouncer")) url.searchParams.set("pgbouncer", "true");
+    // PgBouncer transaction pooling cannot reuse prepared statements across clients.
+    if (!url.searchParams.has("statement_cache_size")) url.searchParams.set("statement_cache_size", "0");
     // Small pool per Next server instance — avoids stampedes against Neon.
-    if (!url.searchParams.has("connection_limit")) url.searchParams.set("connection_limit", "3");
+    if (!url.searchParams.has("connection_limit")) url.searchParams.set("connection_limit", "2");
     if (!url.searchParams.has("pool_timeout")) url.searchParams.set("pool_timeout", "30");
     // Neon compute wake can exceed 10s; give TCP connect time to succeed.
     if (!url.searchParams.has("connect_timeout")) url.searchParams.set("connect_timeout", "30");
