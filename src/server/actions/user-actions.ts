@@ -11,6 +11,7 @@ import {
   adminUpdateUserSchema,
   changePasswordSchema,
   createUserSchema,
+  notificationPrefsSchema,
   tagSchema,
   updateProfileSchema,
 } from "@/lib/validations/user";
@@ -105,6 +106,18 @@ export async function changePasswordAction(_prev: FormState, formData: FormData)
     // Other sessions are revoked by the version bump; keep this one signed in.
     await createSession(user.id, version);
     return { ok: true, message: "Password changed. Other sessions have been signed out." };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+export async function updateNotificationPrefsAction(prefs: { claimAlerts: boolean; assignAlerts: boolean }): Promise<ActionResult> {
+  try {
+    const user = await actor();
+    const parsed = notificationPrefsSchema.safeParse(prefs);
+    if (!parsed.success) return { ok: false, error: "Invalid notification settings." };
+    await users.updateNotificationPrefs(user, parsed.data);
+    return { ok: true, message: "Notification settings saved." };
   } catch (error) {
     return toActionError(error);
   }

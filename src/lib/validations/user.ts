@@ -92,3 +92,8 @@ export const tagSchema = z.object({
   name: z.string().trim().min(1, "Tag name is required.").max(50),
   color: optionalString(20),
 });
+
+export const notificationPrefsSchema = z.object({
+  claimAlerts: z.boolean(),
+  assignAlerts: z.boolean(),
+});

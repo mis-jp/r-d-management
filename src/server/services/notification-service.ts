@@ -2,6 +2,11 @@ import "server-only";
 import type { NotificationType } from "@prisma/client";
 import { db, type TxClient } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
+import {
+  PREFERENCE_CONTROLLED_TYPES,
+  parseNotificationPrefs,
+  wantsNotification,
+} from "@/lib/notification-prefs";
 
 type NotifyInput = {
   recipientIds: (string | null | undefined)[];
@@ -13,8 +18,21 @@ type NotifyInput = {
 };
 
 export async function notify(tx: TxClient, input: NotifyInput) {
-  const recipients = [...new Set(input.recipientIds.filter((id): id is string => !!id && id !== input.actorId))];
+  let recipients = [...new Set(input.recipientIds.filter((id): id is string => !!id && id !== input.actorId))];
   if (!recipients.length) return;
+  if (PREFERENCE_CONTROLLED_TYPES.includes(input.type)) {
+    const prefUsers = await tx.user.findMany({
+      where: { id: { in: recipients } },
+      select: { id: true, notificationPrefs: true },
+    });
+    const optedOut = new Set(
+      prefUsers
+        .filter((u) => !wantsNotification(parseNotificationPrefs(u.notificationPrefs), input.type))
+        .map((u) => u.id),
+    );
+    recipients = recipients.filter((id) => !optedOut.has(id));
+    if (!recipients.length) return;
+  }
   await tx.notification.createMany({
     data: recipients.map((recipientId) => ({
       recipientId,

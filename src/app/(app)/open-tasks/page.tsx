@@ -69,7 +69,11 @@ export default async function OpenTasksPage({
                 <Button asChild>
                   <Link href="/tasks/new">Publish a task</Link>
                 </Button>
-              ) : undefined
+              ) : (
+                <Button asChild variant="outline">
+                  <Link href="/my-tasks">View my tasks</Link>
+                </Button>
+              )
             }
           />
         </Card>

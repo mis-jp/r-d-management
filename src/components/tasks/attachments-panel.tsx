@@ -46,12 +46,12 @@ export function AttachmentsPanel({
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const { state, onSubmit, pending } = useFormAction(uploadAttachmentsAction);
-  const [hasFile, setHasFile] = useState(false);
+  const [fileCount, setFileCount] = useState(0);
   const [toRemove, setToRemove] = useState<Attachment | null>(null);
   const [removing, startRemove] = useTransition();
   useActionToast(state, () => {
     formRef.current?.reset();
-    setHasFile(false);
+    setFileCount(0);
   });
 
   return (
@@ -126,11 +126,21 @@ export function AttachmentsPanel({
               name="attachments"
               accept={ATTACHMENT_ACCEPT}
               maxBytes={ATTACHMENT_MAX_BYTES}
-              onFilesChange={(files) => setHasFile(files.length > 0)}
+              onFilesChange={(files) => setFileCount(files.length)}
             />
-            <Button type="submit" size="sm" variant="outline" loading={pending} disabled={!hasFile}>
-              <Upload /> Upload
+            <Button type="submit" size="sm" variant="outline" loading={pending} disabled={fileCount === 0 || pending}>
+              <Upload /> {pending ? "Uploading…" : `Upload ${fileCount || ""}`.trim()}
             </Button>
+            {pending && (
+              <div role="status" aria-live="polite" className="space-y-1.5">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                  <div className="h-full w-full origin-left animate-pulse rounded-full bg-brand-500" />
+                </div>
+                <p className="text-xs text-slate-500">
+                  Uploading {fileCount} {fileCount === 1 ? "file" : "files"}. Photos are converted to AVIF, which can take a few seconds.
+                </p>
+              </div>
+            )}
           </form>
         )}
       </CardBody>

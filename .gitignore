@@ -21,3 +21,9 @@ npm-debug.log*
 
 .vercel
 .env*
+
+# Playwright
+/playwright-report
+/test-results
+/blob-report
+/playwright/.cache

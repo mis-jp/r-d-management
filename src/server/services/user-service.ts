@@ -5,6 +5,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { AVATAR_COLORS } from "@/lib/constants";
 import { withDbRetry } from "@/lib/db-retry";
+import { parseNotificationPrefs, type NotificationPrefs } from "@/lib/notification-prefs";
 import { conflict, forbidden, invalid, notFound } from "@/lib/errors";
 import type {
   adminUpdateUserSchema,
@@ -249,4 +250,18 @@ export async function changeOwnPassword(actor: SessionUser, currentPassword: str
 
 export function getOwnProfile(userId: string) {
   return withDbRetry(() => db.user.findUniqueOrThrow({ where: { id: userId }, select: userPublicSelect }));
+}
+
+export async function getNotificationPrefs(userId: string) {
+  const user = await withDbRetry(() =>
+    db.user.findUniqueOrThrow({ where: { id: userId }, select: { notificationPrefs: true } }),
+  );
+  return parseNotificationPrefs(user.notificationPrefs);
+}
+
+export async function updateNotificationPrefs(actor: SessionUser, prefs: NotificationPrefs) {
+  await withDbRetry(() =>
+    db.user.update({ where: { id: actor.id }, data: { notificationPrefs: { ...prefs } } }),
+  );
+  return prefs;
 }

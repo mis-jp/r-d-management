@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth/session";
 import { ROLE_LABELS } from "@/lib/constants";
-import { getOwnProfile } from "@/server/services/user-service";
+import { getNotificationPrefs, getOwnProfile } from "@/server/services/user-service";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Avatar, Badge, PageHeader } from "@/components/ui/misc";
 import { LocalTime } from "@/components/shared/local-time";
 import { ChangePasswordForm, ProfileForm } from "./profile-forms";
+import { NotificationPrefsForm } from "./notification-prefs-form";
 
 export const metadata: Metadata = { title: "My Profile" };
 
 export default async function ProfilePage() {
   const session = await requireUser();
-  const user = await getOwnProfile(session.id);
+  const [user, prefs] = await Promise.all([getOwnProfile(session.id), getNotificationPrefs(session.id)]);
 
   return (
     <>
@@ -33,6 +34,7 @@ export default async function ProfilePage() {
             }}
           />
           <ChangePasswordForm />
+          <NotificationPrefsForm initial={prefs} role={user.role} />
         </div>
         <div className="space-y-6">
           <Card>

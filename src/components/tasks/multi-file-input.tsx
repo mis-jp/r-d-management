@@ -25,6 +25,19 @@ function fileKey(file: File) {
   return `${file.name}:${file.size}:${file.lastModified}`;
 }
 
+/** Returns a user-facing reason the file cannot be attached, or null when it can. */
+function fileProblem(file: File, accept: string, maxBytes: number): string | null {
+  if (file.size === 0) return `${file.name} is empty.`;
+  if (file.size > maxBytes) return `${file.name} is over ${maxBytes / 1024 / 1024} MB. Choose a smaller file.`;
+  const allowedExts = new Set(accept.split(",").map((ext) => ext.trim().toLowerCase()).filter(Boolean));
+  const dot = file.name.lastIndexOf(".");
+  const ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+  if (!ext || !allowedExts.has(ext)) {
+    return `${file.name} is not an allowed type (use PDF, images, Office files, text, CSV or ZIP).`;
+  }
+  return null;
+}
+
 /** Multi-select file picker that lists every chosen file (native input only shows one name). */
 export function MultiFileInput({
   name = "attachments",
@@ -52,14 +65,10 @@ export function MultiFileInput({
     event.target.value = "";
     if (!picked.length) return;
 
-    const oversized = picked.filter((f) => f.size > maxBytes);
-    setError(
-      oversized.length
-        ? `${oversized[0].name} is over ${maxBytes / 1024 / 1024} MB. Choose smaller files.`
-        : null,
-    );
+    const problems = picked.map((f) => fileProblem(f, accept, maxBytes)).filter((p): p is string => !!p);
+    setError(problems.length ? problems.slice(0, 3).join(" ") + (problems.length > 3 ? ` (+${problems.length - 3} more)` : "") : null);
 
-    const allowed = picked.filter((f) => f.size <= maxBytes);
+    const allowed = picked.filter((f) => !fileProblem(f, accept, maxBytes));
     const seen = new Set(files.map(fileKey));
     const merged = [...files];
     for (const file of allowed) {

@@ -88,6 +88,8 @@ model User {
   phone          String?   @db.VarChar(40)
   bio            String?   @db.Text
   avatarColor    String?   @db.VarChar(20)
+  /** In-app alert preferences, e.g. { claimAlerts, assignAlerts }. Null means defaults (all on). */
+  notificationPrefs Json?
   sessionVersion Int       @default(0)
   lastLoginAt    DateTime?
   createdAt      DateTime  @default(now())

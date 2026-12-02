@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BarChart3, CheckCircle2, Clock, Gauge, Target } from "lucide-react";
+import { BarChart3, CheckCircle2, Clock, Download, Gauge, Target } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/session";
 import { PRIORITY_COLORS, PRIORITY_LABELS, STATUS_COLORS, STATUS_LABELS } from "@/lib/constants";
 import { resolveRange } from "@/lib/date-range";
@@ -8,6 +8,7 @@ import { getReports } from "@/server/services/metrics-service";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState, PageHeader, StatCard } from "@/components/ui/misc";
 import { RangeSelect } from "@/components/shared/url-controls";
+import { Button } from "@/components/ui/button";
 import { DonutChart, HorizontalBars, TrendChart } from "@/components/charts/charts";
 
 export const metadata: Metadata = { title: "Reports & Analytics" };
@@ -26,7 +27,21 @@ export default async function ReportsPage({
     <PageHeader
       title="Reports & analytics"
       description={`Department metrics · ${range.label}. Archived tasks are excluded.`}
-      actions={<RangeSelect value={range.key} />}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <RangeSelect value={range.key} />
+          <Button asChild variant="outline" size="sm">
+            <a href={`/api/reports/export?type=department&range=${range.key}`}>
+              <Download /> Department CSV
+            </a>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <a href={`/api/reports/export?type=employees&range=${range.key}`}>
+              <Download /> Employees CSV
+            </a>
+          </Button>
+        </div>
+      }
     />
   );
 
