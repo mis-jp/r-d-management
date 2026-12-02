@@ -167,14 +167,14 @@ function SidebarContent({
     <>
       <div
         className={cn(
-          "flex shrink-0 items-center border-b border-slate-200/80",
-          collapsed ? "h-16 justify-center px-3" : "h-[4.25rem] px-4 pr-12 lg:pr-4",
+          "flex shrink-0 items-center justify-center border-b border-slate-200/80",
+          collapsed ? "h-16 px-3" : "px-8 py-5 pr-12 lg:pr-8",
         )}
       >
         {collapsed ? (
           <BrandLogo mark className="size-9" />
         ) : (
-          <BrandLogo className="h-10 w-auto max-w-[13.5rem] object-contain object-left" />
+          <BrandLogo className="h-11 w-auto max-w-full object-contain" />
         )}
       </div>
       <nav className="flex-1 overflow-y-auto px-3 py-4 scrollbar-thin">

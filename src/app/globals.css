@@ -169,10 +169,46 @@
   }
 }
 
+/* Rainbow brand glow — dark theme only; mirrors the logo's spectrum. */
+@keyframes brand-logo-glow {
+  0%,
+  100% {
+    filter:
+      drop-shadow(0 0 4px rgb(244 63 94 / 0.35))
+      drop-shadow(0 0 12px rgb(99 102 241 / 0.4))
+      drop-shadow(0 0 20px rgb(168 85 247 / 0.25));
+  }
+  33% {
+    filter:
+      drop-shadow(0 0 5px rgb(251 146 60 / 0.4))
+      drop-shadow(0 0 14px rgb(56 189 248 / 0.45))
+      drop-shadow(0 0 22px rgb(99 102 241 / 0.3));
+  }
+  66% {
+    filter:
+      drop-shadow(0 0 5px rgb(52 211 153 / 0.35))
+      drop-shadow(0 0 14px rgb(168 85 247 / 0.5))
+      drop-shadow(0 0 24px rgb(236 72 153 / 0.28));
+  }
+}
+
+.dark .brand-logo-glow {
+  animation: brand-logo-glow 4.5s ease-in-out infinite;
+  will-change: filter;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .login-fade-up,
   .login-orb,
   .login-orb-b {
     animation: none !important;
+  }
+
+  .dark .brand-logo-glow {
+    animation: none !important;
+    will-change: auto;
+    filter:
+      drop-shadow(0 0 6px rgb(99 102 241 / 0.35))
+      drop-shadow(0 0 14px rgb(168 85 247 / 0.25));
   }
 }

@@ -5,6 +5,8 @@ type Props = {
   /** Compact mark for the collapsed sidebar; wide banner everywhere else. */
   mark?: boolean;
   priority?: boolean;
+  /** Soft rainbow glow in dark theme (CSS-gated; off in light / reduced-motion). */
+  glow?: boolean;
 };
 
 /**
@@ -13,14 +15,15 @@ type Props = {
  * Transparent variants knock out the original black matte so the mark sits
  * cleanly on colored panels.
  */
-export function BrandLogo({ className, mark = false, priority = false }: Props) {
+export function BrandLogo({ className, mark = false, priority = false, glow = true }: Props) {
   const base = mark ? "/brand/rd-management-mark-transparent" : "/brand/rd-management-logo-transparent";
   const size = mark
-    ? { width: 40, height: 40, className: cn("size-8 object-contain", className) }
+    ? { width: 40, height: 40, className: cn("size-8 object-contain", glow && "brand-logo-glow", className) }
     : {
-        width: 320,
-        height: 180,
-        className: cn("h-9 w-auto max-w-full object-contain object-left", className),
+        // Intrinsic pixel size of the transparent banner asset (keeps CSS aspect-ratio honest).
+        width: 938,
+        height: 522,
+        className: cn("h-9 w-auto max-w-full object-contain object-left", glow && "brand-logo-glow", className),
       };
 
   return (
