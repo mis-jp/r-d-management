@@ -32,15 +32,28 @@ type FieldProps = {
   hint?: React.ReactNode;
   required?: boolean;
   className?: string;
+  /** Overrides for placing the field on a surface that is not theme-aware (e.g. the glass login card). */
+  labelClassName?: string;
+  errorClassName?: string;
   children: React.ReactNode;
 };
 
 /** Label + control + hint/error, wired up for screen readers via `id` conventions. */
-export function Field({ label, htmlFor, error, hint, required, className, children }: FieldProps) {
+export function Field({
+  label,
+  htmlFor,
+  error,
+  hint,
+  required,
+  className,
+  labelClassName,
+  errorClassName,
+  children,
+}: FieldProps) {
   const message = Array.isArray(error) ? error[0] : error;
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <Label htmlFor={htmlFor} className="leading-none">
+      <Label htmlFor={htmlFor} className={cn("leading-none", labelClassName)}>
         {label}
         {required && (
           <span className="ml-0.5 text-red-500" aria-hidden>
@@ -50,7 +63,7 @@ export function Field({ label, htmlFor, error, hint, required, className, childr
       </Label>
       {children}
       {message ? (
-        <p id={`${htmlFor}-error`} className="text-xs font-medium text-red-600" role="alert">
+        <p id={`${htmlFor}-error`} className={cn("text-xs font-medium text-red-600", errorClassName)} role="alert">
           {message}
         </p>
       ) : hint ? (

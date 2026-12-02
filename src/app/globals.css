@@ -212,3 +212,60 @@
       drop-shadow(0 0 14px rgb(168 85 247 / 0.25));
   }
 }
+
+/* Glass login card: stay legible when blur is unavailable or transparency is reduced. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .login-glass {
+    background-color: rgb(15 23 42 / 0.94);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .login-glass {
+    background-color: rgb(15 23 42 / 0.96);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.login-glass input:-webkit-autofill,
+.login-glass input:-webkit-autofill:hover,
+.login-glass input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #fff;
+  caret-color: #fff;
+  box-shadow: 0 0 0 1000px rgb(30 41 59 / 0.92) inset;
+  transition: background-color 9999s ease-out 0s;
+}
+
+@media (min-width: 64rem) {
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .login-glass-hero {
+      background-color: rgb(15 23 42 / 0.94);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .login-glass-hero {
+      background-color: rgb(15 23 42 / 0.96);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+/* Mobile-only glass card (desktop uses the shared shell in .login-glass-hero). */
+@media (max-width: 63.99rem) {
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .login-card-mobile {
+      background-color: rgb(15 23 42 / 0.94);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .login-card-mobile {
+      background-color: rgb(15 23 42 / 0.96);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
