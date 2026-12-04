@@ -29,6 +29,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Warn when QA credentials are missing
+        run: |
+          if [ -z "$E2E_EMPLOYEE_ID" ] || [ -z "$E2E_EMPLOYEE_PASSWORD" ] || [ -z "$E2E_ADMIN_ID" ] || [ -z "$E2E_ADMIN_PASSWORD" ]; then
+            echo "::warning title=E2E credentials missing::Login-based tests are skipped. Add the E2E_EMPLOYEE_ID, E2E_EMPLOYEE_PASSWORD, E2E_ADMIN_ID and E2E_ADMIN_PASSWORD repository secrets to run them."
+          fi
+
       - name: Install dependencies
         run: npm ci
 

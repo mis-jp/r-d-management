@@ -8,6 +8,16 @@ function requiredEnv(name: string): string {
   return value;
 }
 
+/**
+ * Credentialed tests are skipped (not failed) when the QA accounts are not configured, so a
+ * missing secret reads as "reduced coverage" instead of a broken build. Set the four
+ * E2E_* variables (GitHub Actions secrets in CI) to run them.
+ */
+export const hasEmployeeAccount = Boolean(process.env.E2E_EMPLOYEE_ID && process.env.E2E_EMPLOYEE_PASSWORD);
+export const hasAdminAccount = Boolean(process.env.E2E_ADMIN_ID && process.env.E2E_ADMIN_PASSWORD);
+export const NO_EMPLOYEE_ACCOUNT = "E2E_EMPLOYEE_ID / E2E_EMPLOYEE_PASSWORD are not set.";
+export const NO_ADMIN_ACCOUNT = "E2E_ADMIN_ID / E2E_ADMIN_PASSWORD are not set.";
+
 export function employeeAccount(): E2EAccount {
   return { id: requiredEnv("E2E_EMPLOYEE_ID"), password: requiredEnv("E2E_EMPLOYEE_PASSWORD") };
 }

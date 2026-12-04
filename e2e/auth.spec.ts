@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { employeeAccount, login } from "./helpers";
+import { employeeAccount, hasEmployeeAccount, login, NO_EMPLOYEE_ACCOUNT } from "./helpers";
 
 test.describe("authentication", () => {
   test("signed-out visitors are sent to the login page", async ({ page }) => {
@@ -9,6 +9,7 @@ test.describe("authentication", () => {
   });
 
   test("a wrong password keeps the user on the login page", async ({ page }) => {
+    test.skip(!hasEmployeeAccount, NO_EMPLOYEE_ACCOUNT);
     const { id } = employeeAccount();
     await page.goto("/login");
     await page.getByLabel("Employee ID or email").fill(id);
@@ -18,6 +19,7 @@ test.describe("authentication", () => {
   });
 
   test("an employee can sign in with employee ID and password", async ({ page }) => {
+    test.skip(!hasEmployeeAccount, NO_EMPLOYEE_ACCOUNT);
     await login(page, employeeAccount());
     await expect(page).not.toHaveURL(/\/login/);
   });
