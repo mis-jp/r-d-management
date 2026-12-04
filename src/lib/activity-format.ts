@@ -71,6 +71,12 @@ export function describeActivity(entry: ActivityEntry): string {
       return "archived the task";
     case "TASK_UNARCHIVED":
       return "restored the task from the archive";
+    case "TASK_DELETED": {
+      // The task row is gone, so the key and title are kept in the entry itself.
+      const key = str(field(oldValue, "taskKey"));
+      const title = str(field(oldValue, "title"));
+      return `deleted task ${[key, title && `“${title}”`].filter(Boolean).join(" ")}`.trim();
+    }
     case "COMMENT_ADDED":
       return str(field(newValue, "kind")) === "PROGRESS_UPDATE" ? "posted a progress update" : "added a comment";
     case "ATTACHMENT_ADDED":

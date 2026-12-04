@@ -3,11 +3,24 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { TaskStatus } from "@prisma/client";
-import { Archive, ArchiveRestore, Ban, CheckCircle2, Hand, Pencil, RotateCcw, Undo2, UserPlus } from "lucide-react";
+import {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
+  Ban,
+  CheckCircle2,
+  Hand,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  Undo2,
+  UserPlus,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { ActionResult } from "@/lib/action-result";
 import {
   assignTaskAction,
+  deleteTaskAction,
   returnToOpenAction,
   setArchivedAction,
   updateWorkAction,
@@ -27,14 +40,20 @@ type Props = {
     status: TaskStatus;
     isArchived: boolean;
     assignee: { id: string; name: string } | null;
+    createdByName: string;
+    commentCount: number;
+    attachmentCount: number;
   };
   employees: Employee[];
+  /** Only the admin who created the task may delete it; the server enforces this too. */
+  canDelete: boolean;
 };
 
-type DialogKind = "assign" | "open" | "archive" | "cancel" | null;
+type DialogKind = "assign" | "open" | "archive" | "cancel" | "delete" | null;
 
-export function AdminTaskActions({ task, employees }: Props) {
+export function AdminTaskActions({ task, employees, canDelete }: Props) {
   const [dialog, setDialog] = useState<DialogKind>(null);
+  const [understood, setUnderstood] = useState(false);
   const [pending, startTransition] = useTransition();
   const [assigneeId, setAssigneeId] = useState("");
   const [query, setQuery] = useState("");
@@ -56,6 +75,22 @@ export function AdminTaskActions({ task, employees }: Props) {
   }
 
   const status = (s: TaskStatus) => () => run(() => updateWorkAction({ taskId: task.id, status: s }));
+
+  function closeDelete() {
+    setDialog(null);
+    setUnderstood(false);
+  }
+
+  function confirmDelete() {
+    startTransition(async () => {
+      const res = await deleteTaskAction(task.id);
+      // On success the action redirects to the task list, so a result only comes back when it failed.
+      if (res && !res.ok) {
+        toast.error(res.error);
+        closeDelete();
+      }
+    });
+  }
 
   const candidates = employees.filter(
     (e) => e.id !== task.assignee?.id && (!query || e.name.toLowerCase().includes(query.toLowerCase())),
@@ -122,6 +157,23 @@ export function AdminTaskActions({ task, employees }: Props) {
           <Button variant="outline" className="w-full justify-start text-red-700" onClick={() => setDialog("archive")}>
             <Archive /> Archive
           </Button>
+        )}
+
+        {canDelete ? (
+          <div className="mt-1 border-t border-slate-100 pt-3">
+            <Button
+              variant="outline"
+              className="w-full justify-start border-red-200 text-red-700 hover:bg-red-50 hover:text-red-700"
+              onClick={() => setDialog("delete")}
+            >
+              <Trash2 /> Delete task
+            </Button>
+            <p className="mt-1.5 text-xs text-slate-500">Permanent. Archive it instead to keep the history.</p>
+          </div>
+        ) : (
+          <p className="mt-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
+            Only {task.createdByName}, who created this task, can delete it.
+          </p>
         )}
       </CardBody>
 
@@ -213,6 +265,54 @@ export function AdminTaskActions({ task, employees }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {canDelete && (
+        <Dialog open={dialog === "delete"} onOpenChange={(o) => (o ? setDialog("delete") : closeDelete())}>
+          <DialogContent
+            title={`Delete ${task.taskKey} permanently?`}
+            description={`“${task.title}” will be removed for everyone.`}
+          >
+            <div
+              role="alert"
+              className="flex gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            >
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden />
+              <div className="space-y-1.5">
+                <p className="font-semibold">This cannot be undone.</p>
+                <ul className="list-disc space-y-0.5 pl-4">
+                  <li>
+                    {task.commentCount} {task.commentCount === 1 ? "comment" : "comments"} and{" "}
+                    {task.attachmentCount} {task.attachmentCount === 1 ? "attachment" : "attachments"} are deleted
+                    with it.
+                  </li>
+                  <li>Its activity history is removed. A record of the deletion stays in the Activity log.</li>
+                  {task.assignee && <li>{task.assignee.name} loses the task and is notified.</li>}
+                </ul>
+                <p>Not sure? Archive it instead. You can restore archived tasks anytime.</p>
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={understood}
+                onChange={(e) => setUnderstood(e.target.checked)}
+                className="mt-0.5 size-4 shrink-0 cursor-pointer"
+              />
+              <span>I understand this task and its data will be permanently deleted.</span>
+            </label>
+
+            <DialogFooter>
+              <Button variant="outline" onClick={closeDelete} disabled={pending}>
+                Keep task
+              </Button>
+              <Button variant="danger" disabled={!understood} loading={pending} onClick={confirmDelete}>
+                <Trash2 /> Delete permanently
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </Card>
   );
 }

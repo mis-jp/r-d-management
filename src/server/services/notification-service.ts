@@ -1,7 +1,9 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import type { NotificationType } from "@prisma/client";
 import { db, type TxClient } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
+import { CACHE_TAGS, notificationsCacheTag, toDate } from "@/lib/cache";
 import {
   PREFERENCE_CONTROLLED_TYPES,
   parseNotificationPrefs,
@@ -49,27 +51,38 @@ export async function activeAdminIds(tx: TxClient): Promise<string[]> {
 }
 
 export function unreadCount(userId: string) {
-  return withDbRetry(() =>
-    db.notification.count({ where: { recipientId: userId, isRead: false } }),
-  );
+  return unstable_cache(
+    () =>
+      withDbRetry(() =>
+        db.notification.count({ where: { recipientId: userId, isRead: false } }),
+      ),
+    ["notifications-unread", userId],
+    { revalidate: 30, tags: [CACHE_TAGS.notifications, notificationsCacheTag(userId)] },
+  )();
 }
 
-export function recentNotifications(userId: string, take = 8) {
-  return withDbRetry(() =>
-    db.notification.findMany({
-      where: { recipientId: userId },
-      orderBy: { createdAt: "desc" },
-      take,
-      select: {
-        id: true,
-        type: true,
-        message: true,
-        isRead: true,
-        createdAt: true,
-        task: { select: { taskKey: true } },
-      },
-    }),
-  );
+export async function recentNotifications(userId: string, take = 8) {
+  const rows = await unstable_cache(
+    () =>
+      withDbRetry(() =>
+        db.notification.findMany({
+          where: { recipientId: userId },
+          orderBy: { createdAt: "desc" },
+          take,
+          select: {
+            id: true,
+            type: true,
+            message: true,
+            isRead: true,
+            createdAt: true,
+            task: { select: { taskKey: true } },
+          },
+        }),
+      ),
+    ["notifications-recent", userId, String(take)],
+    { revalidate: 30, tags: [CACHE_TAGS.notifications, notificationsCacheTag(userId)] },
+  )();
+  return rows.map((n) => ({ ...n, createdAt: toDate(n.createdAt) }));
 }
 
 export async function markRead(userId: string, notificationId: string) {

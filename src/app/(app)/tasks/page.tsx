@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { Pagination } from "@/components/shared/pagination";
+import { QueryToast } from "@/components/shared/query-toast";
 import { TaskFilters } from "@/components/tasks/task-filters";
 import { TaskTable } from "@/components/tasks/task-table";
 
@@ -32,6 +33,7 @@ export default async function AllTasksPage({
 
   return (
     <>
+      <QueryToast messages={{ deleted: "Task deleted." }} />
       <PageHeader
         title="All Tasks"
         description={`${result.total} task${result.total === 1 ? "" : "s"} in the department${hasFilters ? " match your filters" : ""}.`}

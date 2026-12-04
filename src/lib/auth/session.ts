@@ -3,8 +3,10 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
+import { unstable_cache } from "next/cache";
 import { db } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
+import { CACHE_TAGS, userCacheTag } from "@/lib/cache";
 import { SESSION_COOKIE, sessionCookieOptions, signSession, verifySession } from "./token";
 
 export type SessionUser = {
@@ -29,29 +31,39 @@ export async function destroySession() {
 
 /**
  * Resolves the signed-in user from the session cookie. Role and active state always
- * come from the database, never from the token or the browser.
+ * come from the database (cached briefly and invalidated on account/password changes),
+ * never from the token or the browser.
  */
+function fetchSessionUser(userId: string) {
+  return unstable_cache(
+    () =>
+      withDbRetry(() =>
+        db.user.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            isActive: true,
+            jobTitle: true,
+            avatarColor: true,
+            sessionVersion: true,
+          },
+        }),
+      ),
+    ["session-user", userId],
+    { revalidate: 30, tags: [CACHE_TAGS.users, userCacheTag(userId)] },
+  )();
+}
+
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const store = await cookies();
   const payload = await verifySession(store.get(SESSION_COOKIE)?.value);
   if (!payload) return null;
 
   try {
-    const user = await withDbRetry(() =>
-      db.user.findUnique({
-        where: { id: payload.sub },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          isActive: true,
-          jobTitle: true,
-          avatarColor: true,
-          sessionVersion: true,
-        },
-      }),
-    );
+    const user = await fetchSessionUser(payload.sub);
     if (!user || !user.isActive || user.sessionVersion !== payload.ver) return null;
 
     return {

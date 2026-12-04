@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import type { ActivityAction, Prisma } from "@prisma/client";
 import { History } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/session";
+import { CACHE_TAGS, cachedQuery, toDate } from "@/lib/cache";
 import { db } from "@/lib/db";
+import { withDbRetry } from "@/lib/db-retry";
 import { resolveRange } from "@/lib/date-range";
 import { firstParam } from "@/lib/utils";
 import { Card, CardBody } from "@/components/ui/card";
@@ -17,7 +19,15 @@ export const metadata: Metadata = { title: "Activity Log" };
 const PAGE_SIZE = 40;
 
 const GROUPS: Record<string, ActivityAction[]> = {
-  tasks: ["TASK_CREATED", "TASK_UPDATED", "PRIORITY_CHANGED", "DUE_DATE_CHANGED", "TASK_ARCHIVED", "TASK_UNARCHIVED"],
+  tasks: [
+    "TASK_CREATED",
+    "TASK_UPDATED",
+    "PRIORITY_CHANGED",
+    "DUE_DATE_CHANGED",
+    "TASK_ARCHIVED",
+    "TASK_UNARCHIVED",
+    "TASK_DELETED",
+  ],
   assignment: ["ASSIGNEE_CHANGED", "TASK_CLAIMED", "RETURNED_TO_OPEN"],
   status: ["STATUS_CHANGED", "PROGRESS_CHANGED", "TASK_COMPLETED", "TASK_REOPENED", "TIME_LOGGED"],
   discussion: ["COMMENT_ADDED", "ATTACHMENT_ADDED", "ATTACHMENT_REMOVED"],
@@ -32,6 +42,47 @@ const GROUPS: Record<string, ActivityAction[]> = {
   ],
 };
 
+const loadActivityPage = cachedQuery(
+  async (startIso: string | null, endIso: string, group: string | undefined, actor: string | undefined, page: number) => {
+    const where: Prisma.ActivityLogWhereInput = {
+      createdAt: { gte: startIso ? new Date(startIso) : undefined, lte: new Date(endIso) },
+      ...(group && GROUPS[group] ? { action: { in: GROUPS[group] } } : {}),
+      ...(actor ? { actorId: actor } : {}),
+    };
+    return withDbRetry(async () => {
+      const [entries, total] = await Promise.all([
+        db.activityLog.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          skip: (page - 1) * PAGE_SIZE,
+          take: PAGE_SIZE,
+          select: {
+            id: true,
+            action: true,
+            oldValue: true,
+            newValue: true,
+            createdAt: true,
+            actor: { select: { id: true, name: true, avatarColor: true } },
+            subjectUser: { select: { id: true, name: true } },
+            task: { select: { taskKey: true, title: true } },
+          },
+        }),
+        db.activityLog.count({ where }),
+      ]);
+      return { entries, total };
+    });
+  },
+  ["activity-page"],
+  { revalidate: 30, tags: [CACHE_TAGS.activity] },
+  (res) => ({ ...res, entries: res.entries.map((e) => ({ ...e, createdAt: toDate(e.createdAt) })) }),
+);
+
+const loadActivityPeople = cachedQuery(
+  () => withDbRetry(() => db.user.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } })),
+  ["activity-people"],
+  { revalidate: 120, tags: [CACHE_TAGS.users] },
+);
+
 export default async function ActivityPage({
   searchParams,
 }: {
@@ -44,38 +95,16 @@ export default async function ActivityPage({
   const actor = firstParam(params.actor);
   const page = Math.max(1, Number(firstParam(params.page)) || 1);
 
-  const where: Prisma.ActivityLogWhereInput = {
-    createdAt: { gte: range.start ?? undefined, lte: range.end },
-    ...(group && GROUPS[group] ? { action: { in: GROUPS[group] } } : {}),
-    ...(actor ? { actorId: actor } : {}),
-  };
-
-  const [entries, total, people] = await Promise.all([
-    db.activityLog.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      select: {
-        id: true,
-        action: true,
-        oldValue: true,
-        newValue: true,
-        createdAt: true,
-        actor: { select: { id: true, name: true, avatarColor: true } },
-        subjectUser: { select: { id: true, name: true } },
-        task: { select: { taskKey: true, title: true } },
-      },
-    }),
-    db.activityLog.count({ where }),
-    db.user.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  const [{ entries, total }, people] = await Promise.all([
+    loadActivityPage(range.start?.toISOString() ?? null, range.end.toISOString(), group, actor, page),
+    loadActivityPeople(),
   ]);
 
   return (
     <>
       <PageHeader
         title="Activity log"
-        description="An append-only audit trail of task and account changes. Entries cannot be edited or deleted."
+        description="An audit trail of task and account changes. Entries cannot be edited. Deleting a task removes its history and leaves a record of the deletion."
         actions={<RangeSelect value={range.key} />}
       />
       <Card>

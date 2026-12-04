@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canClaim, canUpdateWork, canViewTask, isOpenTask } from "./permissions";
+import { canClaim, canDeleteTask, canUpdateWork, canViewTask, isOpenTask } from "./permissions";
 
 const admin = { id: "a", role: "ADMIN" as const };
 const emp = { id: "e1", role: "EMPLOYEE" as const };
@@ -34,6 +34,14 @@ describe("permissions", () => {
     expect(canUpdateWork(other, mine)).toBe(false);
     expect(canUpdateWork(emp, open)).toBe(false);
     expect(canUpdateWork(admin, open)).toBe(true);
+  });
+
+  it("only the admin who created a task can delete it", () => {
+    const otherAdmin = { id: "a2", role: "ADMIN" as const };
+    expect(canDeleteTask(admin, { createdById: "a" })).toBe(true);
+    expect(canDeleteTask(otherAdmin, { createdById: "a" })).toBe(false);
+    // An employee never deletes, even if the data somehow lists them as the creator.
+    expect(canDeleteTask(emp, { createdById: "e1" })).toBe(false);
   });
 
   it("only employees can claim, and only OPEN tasks", () => {

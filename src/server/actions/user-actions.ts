@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { fromZodError, toActionError, type ActionResult, type FormState } from "@/lib/action-result";
 import { createSession, getCurrentUser, type SessionUser } from "@/lib/auth/session";
+import { invalidateTags, invalidateUsers } from "@/lib/cache";
 import { AppError } from "@/lib/errors";
 import { formToObject, idSchema } from "@/lib/validations/common";
 import {
@@ -24,7 +25,13 @@ async function actor(): Promise<SessionUser> {
   return user;
 }
 
-function refresh() {
+function refreshUsers(userId?: string) {
+  invalidateUsers(userId);
+  revalidatePath("/", "layout");
+}
+
+function refreshTags() {
+  invalidateTags();
   revalidatePath("/", "layout");
 }
 
@@ -41,7 +48,7 @@ export async function createUserAction(_prev: FormState, formData: FormData): Pr
   } catch (error) {
     return toActionError(error);
   }
-  refresh();
+  refreshUsers(userId);
   redirect(`/employees/${userId}?created=1`);
 }
 
@@ -51,7 +58,7 @@ export async function updateUserAction(_prev: FormState, formData: FormData): Pr
     const parsed = adminUpdateUserSchema.safeParse(formToObject(formData));
     if (!parsed.success) return fromZodError(parsed.error);
     await users.adminUpdateUser(user, parsed.data);
-    refresh();
+    refreshUsers(parsed.data.userId);
     return { ok: true, message: "Account updated." };
   } catch (error) {
     return toActionError(error);
@@ -61,8 +68,9 @@ export async function updateUserAction(_prev: FormState, formData: FormData): Pr
 export async function setUserActiveAction(userId: string, active: boolean): Promise<ActionResult> {
   try {
     const user = await actor();
-    await users.setUserActive(user, idSchema.parse(userId), active === true);
-    refresh();
+    const targetId = idSchema.parse(userId);
+    await users.setUserActive(user, targetId, active === true);
+    refreshUsers(targetId);
     return { ok: true, message: active ? "Account activated." : "Account deactivated." };
   } catch (error) {
     return toActionError(error);
@@ -75,7 +83,7 @@ export async function resetPasswordAction(_prev: FormState, formData: FormData):
     const parsed = adminResetPasswordSchema.safeParse(formToObject(formData));
     if (!parsed.success) return fromZodError(parsed.error);
     await users.adminResetPassword(user, parsed.data.userId, parsed.data.password);
-    refresh();
+    refreshUsers(parsed.data.userId);
     return { ok: true, message: "Password reset. The user has been signed out of all sessions." };
   } catch (error) {
     return toActionError(error);
@@ -90,7 +98,7 @@ export async function updateProfileAction(_prev: FormState, formData: FormData):
     const parsed = updateProfileSchema.safeParse(formToObject(formData));
     if (!parsed.success) return fromZodError(parsed.error);
     await users.updateOwnProfile(user, parsed.data);
-    refresh();
+    refreshUsers(user.id);
     return { ok: true, message: "Profile saved." };
   } catch (error) {
     return toActionError(error);
@@ -105,6 +113,7 @@ export async function changePasswordAction(_prev: FormState, formData: FormData)
     const version = await users.changeOwnPassword(user, parsed.data.currentPassword, parsed.data.newPassword);
     // Other sessions are revoked by the version bump; keep this one signed in.
     await createSession(user.id, version);
+    refreshUsers(user.id);
     return { ok: true, message: "Password changed. Other sessions have been signed out." };
   } catch (error) {
     return toActionError(error);
@@ -131,7 +140,7 @@ export async function createTagAction(_prev: FormState, formData: FormData): Pro
     const parsed = tagSchema.safeParse(formToObject(formData));
     if (!parsed.success) return fromZodError(parsed.error);
     await tags.createTag(user, parsed.data.name, parsed.data.color);
-    refresh();
+    refreshTags();
     return { ok: true, message: "Tag created." };
   } catch (error) {
     return toActionError(error);
@@ -144,7 +153,7 @@ export async function updateTagAction(input: { id: string; name: string; color?:
     const parsed = tagSchema.safeParse(input);
     if (!parsed.success) return fromZodError(parsed.error);
     await tags.updateTag(user, idSchema.parse(input.id), parsed.data.name, parsed.data.color);
-    refresh();
+    refreshTags();
     return { ok: true, message: "Tag updated." };
   } catch (error) {
     return toActionError(error);
@@ -155,7 +164,7 @@ export async function deleteTagAction(id: string): Promise<ActionResult> {
   try {
     const user = await actor();
     await tags.deleteTag(user, idSchema.parse(id));
-    refresh();
+    refreshTags();
     return { ok: true, message: "Tag deleted." };
   } catch (error) {
     return toActionError(error);

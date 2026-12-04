@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import { Bell } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
+import { CACHE_TAGS, notificationsCacheTag, toDate } from "@/lib/cache";
 import { db } from "@/lib/db";
+import { withDbRetry } from "@/lib/db-retry";
 import { firstParam } from "@/lib/utils";
+import { unreadCount } from "@/server/services/notification-service";
+import { unstable_cache } from "next/cache";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { Pagination } from "@/components/shared/pagination";
@@ -22,19 +26,31 @@ export default async function NotificationsPage({
   const params = await searchParams;
   const filter = firstParam(params.filter) === "unread" ? "unread" : "all";
   const page = Math.max(1, Number(firstParam(params.page)) || 1);
-  const where = { recipientId: user.id, ...(filter === "unread" ? { isRead: false } : {}) };
-
-  const [items, total, unread] = await Promise.all([
-    db.notification.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      select: { id: true, type: true, message: true, isRead: true, createdAt: true, task: { select: { taskKey: true } } },
-    }),
-    db.notification.count({ where }),
-    db.notification.count({ where: { recipientId: user.id, isRead: false } }),
+  const [pageData, unread] = await Promise.all([
+    unstable_cache(
+      async () => {
+        const where = { recipientId: user.id, ...(filter === "unread" ? { isRead: false } : {}) };
+        return withDbRetry(async () => {
+          const [items, total] = await Promise.all([
+            db.notification.findMany({
+              where,
+              orderBy: { createdAt: "desc" },
+              skip: (page - 1) * PAGE_SIZE,
+              take: PAGE_SIZE,
+              select: { id: true, type: true, message: true, isRead: true, createdAt: true, task: { select: { taskKey: true } } },
+            }),
+            filter === "unread" ? Promise.resolve(-1) : db.notification.count({ where }),
+          ]);
+          return { items, total };
+        });
+      },
+      ["notifications-page", user.id, filter, String(page)],
+      { revalidate: 30, tags: [CACHE_TAGS.notifications, notificationsCacheTag(user.id)] },
+    )(),
+    unreadCount(user.id),
   ]);
+  const items = pageData.items.map((n) => ({ ...n, createdAt: toDate(n.createdAt) }));
+  const total = filter === "unread" ? unread : pageData.total;
 
   return (
     <>

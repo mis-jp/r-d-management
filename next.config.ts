@@ -6,6 +6,11 @@ const nextConfig: NextConfig = {
     formats: ["image/avif", "image/webp"],
   },
   experimental: {
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
+    optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
     serverActions: {
       bodySizeLimit: "12mb",
     },

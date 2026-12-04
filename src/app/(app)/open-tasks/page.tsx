@@ -4,7 +4,7 @@ import { CalendarClock, Hand, SearchX, Timer, UserPlus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate, formatMinutes } from "@/lib/utils";
 import { parseTaskFilters } from "@/lib/validations/task";
-import { listTags, listTasks, type TaskListItem } from "@/server/repositories/task-repository";
+import { listOpenTasks, listTags, type TaskOpenListItem } from "@/server/repositories/task-repository";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
@@ -28,7 +28,7 @@ export default async function OpenTasksPage({
   const filters = parseTaskFilters(params);
   const hasFilters = Object.keys(filters).some((k) => k !== "page" && k !== "sort" && k !== "dir");
   const [result, tags] = await Promise.all([
-    listTasks(user, "open", { ...filters, status: undefined, sort: filters.sort ?? "priority" }, PAGE_SIZE),
+    listOpenTasks(user, { ...filters, status: undefined, sort: filters.sort ?? "priority" }, PAGE_SIZE),
     listTags(),
   ]);
 
@@ -102,7 +102,7 @@ export default async function OpenTasksPage({
   );
 }
 
-function OpenTaskCard({ task, isAdmin }: { task: TaskListItem; isAdmin: boolean }) {
+function OpenTaskCard({ task, isAdmin }: { task: TaskOpenListItem; isAdmin: boolean }) {
   const excerpt = task.description ? task.description.slice(0, 160) + (task.description.length > 160 ? "…" : "") : null;
   return (
     <article className="flex h-full flex-col rounded-xl border bg-surface p-4 shadow-xs">

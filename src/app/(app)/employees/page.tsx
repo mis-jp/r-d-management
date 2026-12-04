@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SearchX, UserPlus, Users } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/session";
-import { db } from "@/lib/db";
 import { ROLE_LABELS } from "@/lib/constants";
 import { isActive, isOverdue } from "@/lib/metrics";
 import { firstParam } from "@/lib/utils";
 import { listUsers } from "@/server/repositories/user-repository";
+import { loadMetricTasks } from "@/server/services/metrics-service";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Avatar, Badge, EmptyState, PageHeader } from "@/components/ui/misc";
@@ -27,23 +27,11 @@ export default async function EmployeesPage({
   const role = roleParam === "ADMIN" || roleParam === "EMPLOYEE" ? roleParam : undefined;
   const status = statusParam === "active" || statusParam === "inactive" ? statusParam : undefined;
 
-  const [users, tasks] = await Promise.all([
+  const [users, allTasks] = await Promise.all([
     listUsers({ q, role, status }),
-    db.task.findMany({
-      where: { isArchived: false, assigneeId: { not: null } },
-      select: {
-        assigneeId: true,
-        status: true,
-        priority: true,
-        progress: true,
-        createdAt: true,
-        completedAt: true,
-        dueDate: true,
-        claimedAt: true,
-        estimatedMinutes: true,
-      },
-    }),
+    loadMetricTasks(),
   ]);
+  const tasks = allTasks.filter((t) => t.assigneeId !== null);
   const hasFilters = !!(q || role || status);
 
   return (

@@ -34,6 +34,14 @@ export function canComment(user: Actor, task: TaskAccessFields): boolean {
   return canUpdateWork(user, task);
 }
 
+/**
+ * Permanent deletion: only the admin who created the task. Other admins can still archive it,
+ * which hides it without destroying its history.
+ */
+export function canDeleteTask(user: Actor, task: { createdById: string }): boolean {
+  return isAdmin(user) && task.createdById === user.id;
+}
+
 export function canClaim(user: Actor, task: TaskAccessFields): boolean {
   return user.role === "EMPLOYEE" && isOpenTask(task);
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MessageSquare, TrendingUp } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { canClaim, canComment, canUpdateWork, isOpenTask } from "@/lib/permissions";
+import { canClaim, canComment, canDeleteTask, canUpdateWork, isOpenTask } from "@/lib/permissions";
 import { cn, formatDate, formatMinutes } from "@/lib/utils";
 import { getTaskForViewer } from "@/server/services/task-service";
 import { listAssignableEmployees } from "@/server/repositories/user-repository";
@@ -26,14 +26,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function TaskDetailPage({ params }: Params) {
-  const user = await requireUser();
-  const { taskKey } = await params;
-  const task = await getTaskForViewer(user, decodeURIComponent(taskKey));
+  const [user, { taskKey }] = await Promise.all([requireUser(), params]);
+  const isAdmin = user.role === "ADMIN";
+  const [task, employees] = await Promise.all([
+    getTaskForViewer(user, decodeURIComponent(taskKey)),
+    isAdmin ? listAssignableEmployees() : Promise.resolve([]),
+  ]);
   if (!task) notFound();
 
-  const isAdmin = user.role === "ADMIN";
   const open = isOpenTask(task);
-  const employees = isAdmin ? await listAssignableEmployees() : [];
   const mayUpdate = canUpdateWork(user, task) && !task.isArchived;
 
   return (
@@ -221,6 +222,7 @@ export default async function TaskDetailPage({ params }: Params) {
           {isAdmin && (
             <AdminTaskActions
               employees={employees}
+              canDelete={canDeleteTask(user, task)}
               task={{
                 id: task.id,
                 taskKey: task.taskKey,
@@ -228,6 +230,9 @@ export default async function TaskDetailPage({ params }: Params) {
                 status: task.status,
                 isArchived: task.isArchived,
                 assignee: task.assignee ? { id: task.assignee.id, name: task.assignee.name } : null,
+                createdByName: task.createdBy.name,
+                commentCount: task.comments.length,
+                attachmentCount: task.attachments.length,
               }}
             />
           )}

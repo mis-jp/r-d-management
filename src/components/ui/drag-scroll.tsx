@@ -10,8 +10,8 @@ type Props = {
 
 /**
  * Horizontal overflow area that scrolls when the user click-drags the track.
- * Clicks on links/buttons/inputs are left alone; a small move threshold keeps
- * card clicks working.
+ * Clicks on links/buttons/inputs are left alone, and so are draggable items
+ * (they use native drag-and-drop); a small move threshold keeps card clicks working.
  */
 export function DragScroll({ className, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
@@ -26,7 +26,9 @@ export function DragScroll({ className, children }: Props) {
   function isInteractive(target: EventTarget | null) {
     if (!(target instanceof Element)) return false;
     return Boolean(
-      target.closest("a, button, input, select, textarea, label, [role='button'], [data-no-drag]"),
+      target.closest(
+        "a, button, input, select, textarea, label, [role='button'], [data-no-drag], [draggable='true']",
+      ),
     );
   }
 

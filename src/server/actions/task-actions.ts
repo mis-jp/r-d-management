@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { TaskStatus } from "@prisma/client";
 import { fromZodError, toActionError, type ActionResult, type FormState } from "@/lib/action-result";
 import { getCurrentUser, type SessionUser } from "@/lib/auth/session";
+import { invalidateTasks } from "@/lib/cache";
 import { AppError } from "@/lib/errors";
 import { formToObject, idSchema } from "@/lib/validations/common";
 import {
@@ -26,6 +27,7 @@ async function actor(): Promise<SessionUser> {
 }
 
 function refresh() {
+  invalidateTasks();
   revalidatePath("/", "layout");
 }
 
@@ -83,6 +85,18 @@ export async function returnToOpenAction(input: { taskId: string; reason?: strin
   } catch (error) {
     return toActionError(error);
   }
+}
+
+/** Redirects to the task list on success, so the (now missing) task page never re-renders as a 404. */
+export async function deleteTaskAction(taskId: string): Promise<ActionResult> {
+  try {
+    const user = await actor();
+    await tasks.deleteTask(user, idSchema.parse(taskId));
+  } catch (error) {
+    return toActionError(error);
+  }
+  refresh();
+  redirect("/tasks?deleted=1");
 }
 
 export async function setArchivedAction(taskId: string, archived: boolean): Promise<ActionResult> {

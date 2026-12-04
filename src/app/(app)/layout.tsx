@@ -4,8 +4,7 @@ import { recentNotifications, unreadCount } from "@/server/services/notification
 import { AppShell } from "@/components/layout/app-shell";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
-  const store = await cookies();
+  const [user, store] = await Promise.all([requireUser(), cookies()]);
 
   // Notifications are non-critical: if Neon is briefly saturated, keep the shell up.
   let unread = 0;

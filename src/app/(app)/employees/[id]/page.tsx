@@ -3,11 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Briefcase, Building2, IdCard, Mail, Phone } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/session";
+import { CACHE_TAGS, cachedQuery } from "@/lib/cache";
 import { db } from "@/lib/db";
+import { withDbRetry } from "@/lib/db-retry";
 import { CLOSED_STATUSES, ROLE_LABELS, STATUS_COLORS, STATUS_LABELS } from "@/lib/constants";
 import { resolveRange } from "@/lib/date-range";
 import { firstParam } from "@/lib/utils";
-import { taskListSelect } from "@/server/repositories/task-repository";
+import { hydrateTaskListItem, taskListSelect } from "@/server/repositories/task-repository";
 import { getUserById } from "@/server/repositories/user-repository";
 import { getEmployeeStats } from "@/server/services/metrics-service";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -21,6 +23,31 @@ import { TaskTable } from "@/components/tasks/task-table";
 
 export const metadata: Metadata = { title: "Employee Profile" };
 
+const loadEmployeeTasks = cachedQuery(
+  (userId: string) =>
+    Promise.all([
+      withDbRetry(() =>
+        db.task.findMany({
+          where: { assigneeId: userId, isArchived: false, status: { notIn: CLOSED_STATUSES } },
+          orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }],
+          take: 50,
+          select: taskListSelect,
+        }),
+      ),
+      withDbRetry(() =>
+        db.task.findMany({
+          where: { assigneeId: userId, isArchived: false, status: "COMPLETED" },
+          orderBy: { completedAt: "desc" },
+          take: 5,
+          select: taskListSelect,
+        }),
+      ),
+    ]),
+  ["employee-detail-tasks"],
+  { revalidate: 30, tags: [CACHE_TAGS.tasks] },
+  ([active, completed]) => [active.map(hydrateTaskListItem), completed.map(hydrateTaskListItem)] as [typeof active, typeof completed],
+);
+
 export default async function EmployeeDetailPage({
   params,
   searchParams,
@@ -28,28 +55,15 @@ export default async function EmployeeDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const viewer = await requireAdmin();
-  const { id } = await params;
-  const sp = await searchParams;
-  const user = await getUserById(id);
-  if (!user) notFound();
-
+  const [viewer, { id }, sp] = await Promise.all([requireAdmin(), params, searchParams]);
   const range = resolveRange(firstParam(sp.range), "30d");
-  const [stats, activeTasks, recentCompleted] = await Promise.all([
-    getEmployeeStats(user.id, range),
-    db.task.findMany({
-      where: { assigneeId: user.id, isArchived: false, status: { notIn: CLOSED_STATUSES } },
-      orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }],
-      take: 50,
-      select: taskListSelect,
-    }),
-    db.task.findMany({
-      where: { assigneeId: user.id, isArchived: false, status: "COMPLETED" },
-      orderBy: { completedAt: "desc" },
-      take: 5,
-      select: taskListSelect,
-    }),
+
+  const [user, stats, [activeTasks, recentCompleted]] = await Promise.all([
+    getUserById(id),
+    getEmployeeStats(id, range),
+    loadEmployeeTasks(id),
   ]);
+  if (!user) notFound();
   const isSelf = viewer.id === user.id;
 
   return (

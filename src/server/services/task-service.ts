@@ -5,7 +5,7 @@ import { withDbRetry } from "@/lib/db-retry";
 import type { SessionUser } from "@/lib/auth/session";
 import { CLOSED_STATUSES, EMPLOYEE_STATUSES, STATUS_LABELS, TAG_COLORS } from "@/lib/constants";
 import { conflict, forbidden, invalid, notFound } from "@/lib/errors";
-import { canComment, canUpdateWork, canViewTask } from "@/lib/permissions";
+import { canComment, canDeleteTask, canUpdateWork, canViewTask } from "@/lib/permissions";
 import { resolveWorkState } from "@/lib/task-rules";
 import { formatDate } from "@/lib/utils";
 import type { CreateTaskInput, UpdateTaskInput } from "@/lib/validations/task";
@@ -19,13 +19,16 @@ function requireAdmin(actor: SessionUser) {
 }
 
 /**
- * Concurrency-safe key generation: `INSERT … ON DUPLICATE KEY UPDATE` takes a row lock that is
- * held until the surrounding transaction commits, so two creators can never read the same value.
+ * Concurrency-safe key generation: Postgres `INSERT … ON CONFLICT DO UPDATE` takes a row lock that is
+ * held until the surrounding transaction commits, so two creators can never get the same value.
+ * `RETURNING` hands back the new value in the same round trip.
  */
 async function nextTaskKey(tx: TxClient): Promise<string> {
-  await tx.$executeRaw`INSERT INTO \`Sequence\` (\`name\`, \`value\`) VALUES ('task', 1) ON DUPLICATE KEY UPDATE \`value\` = \`value\` + 1`;
-  const row = await tx.sequence.findUniqueOrThrow({ where: { name: "task" } });
-  return `RD-${String(row.value).padStart(3, "0")}`;
+  const rows = await tx.$queryRaw<{ value: number }[]>`
+    INSERT INTO "Sequence" ("name", "value") VALUES ('task', 1)
+    ON CONFLICT ("name") DO UPDATE SET "value" = "Sequence"."value" + 1
+    RETURNING "value"`;
+  return `RD-${String(rows[0].value).padStart(3, "0")}`;
 }
 
 async function resolveTags(tx: TxClient, tagIds: string[], newTags: string[]) {
@@ -287,6 +290,56 @@ export async function setArchived(actor: SessionUser, taskId: string, archived: 
       action: archived ? "TASK_ARCHIVED" : "TASK_UNARCHIVED",
     });
   });
+}
+
+/**
+ * Permanently deletes a task. Only the admin who created it may do so; everyone else is limited to
+ * archiving. Comments, attachments, activity and notifications tied to the task cascade with it, so a
+ * standalone TASK_DELETED entry (and a notification for the assignee) are written without a task link
+ * to survive the deletion. Files are removed from storage after the database commit.
+ */
+export async function deleteTask(actor: SessionUser, taskId: string) {
+  requireAdmin(actor);
+
+  const { task, storageKeys } = await db.$transaction(async (tx) => {
+    const found = await tx.task.findUnique({
+      where: { id: taskId },
+      include: {
+        assignee: { select: { id: true, name: true } },
+        attachments: { select: { storageKey: true } },
+        _count: { select: { comments: true, attachments: true } },
+      },
+    });
+    if (!found) throw notFound("Task not found.");
+    if (!canDeleteTask(actor, found)) throw forbidden("Only the admin who created this task can delete it.");
+
+    await tx.task.delete({ where: { id: found.id } });
+
+    await logActivity(tx, {
+      actorId: actor.id,
+      action: "TASK_DELETED",
+      oldValue: {
+        taskKey: found.taskKey,
+        title: found.title,
+        status: found.status,
+        assignee: found.assignee,
+        comments: found._count.comments,
+        attachments: found._count.attachments,
+      },
+    });
+    await notify(tx, {
+      recipientIds: [found.assigneeId],
+      actorId: actor.id,
+      type: "TASK_UNASSIGNED",
+      message: `${actor.name} deleted ${found.taskKey}: ${found.title}.`,
+    });
+
+    return { task: found, storageKeys: found.attachments.map((a) => a.storageKey) };
+  });
+
+  // deleteUpload already ignores files that are missing, so a leftover file never fails the request.
+  await Promise.all(storageKeys.map((key) => deleteUpload(key)));
+  return { taskKey: task.taskKey };
 }
 
 // ---------------------------------------------------------------------------
