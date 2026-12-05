@@ -264,6 +264,7 @@ function BoardCard({ task, viewer, canDrag, isDragging, onDragStart, onDragEnd, 
       )}
 
       <CardProgress
+        key={`${task.id}-${task.progress}`}
         task={task}
         editable={canEditProgress(viewer, task)}
         onGrab={() => {
@@ -315,14 +316,8 @@ type CardProgressProps = {
 /** Progress bar that becomes a slider for people allowed to edit; the value is saved when they let go. */
 function CardProgress({ task, editable, onGrab, onCommit }: CardProgressProps) {
   const [value, setValue] = useState(task.progress);
-  const [synced, setSynced] = useState(task.progress);
   // The last value handed to the server, so pointer-up, key-up and blur don't save the same value twice.
   const [sent, setSent] = useState(task.progress);
-  if (synced !== task.progress) {
-    setSynced(task.progress);
-    setValue(task.progress);
-    setSent(task.progress);
-  }
 
   function commit() {
     if (value === sent) return;

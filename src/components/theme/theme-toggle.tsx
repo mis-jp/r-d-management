@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Check, Monitor, Moon, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -18,6 +18,15 @@ const OPTIONS: { value: ThemePreference; label: string; Icon: typeof Sun }[] = [
   { value: "system", label: "System", Icon: Monitor },
 ];
 
+/** True only after hydration — avoids theme/localStorage mismatches without setState-in-effect. */
+function useHydrated() {
+  return useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+}
+
 /** Stable SSR placeholder — avoids theme/localStorage mismatches during hydration. */
 function ThemeToggleShell({ className }: { className?: string }) {
   return (
@@ -34,11 +43,7 @@ function ThemeToggleShell({ className }: { className?: string }) {
 
 export function ThemeToggle({ className }: { className?: string }) {
   const { preference, resolved, setPreference } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useHydrated();
 
   if (!mounted) {
     return <ThemeToggleShell className={className} />;

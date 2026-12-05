@@ -30,25 +30,22 @@ export default async function DashboardPage({
     </div>
   ) : null;
 
+  let adminData: Awaited<ReturnType<typeof getAdminDashboard>> | null = null;
+  let employeeData: Awaited<ReturnType<typeof getEmployeeDashboard>> | null = null;
+  let unreachable = false;
+
   try {
     if (user.role === "ADMIN") {
-      const data = await getAdminDashboard(range);
-      return (
-        <>
-          {banner}
-          <AdminDashboard data={data} range={range} name={user.name} />
-        </>
-      );
+      adminData = await getAdminDashboard(range);
+    } else {
+      employeeData = await getEmployeeDashboard(user.id, range);
     }
-    const data = await getEmployeeDashboard(user.id, range);
-    return (
-      <>
-        {banner}
-        <EmployeeDashboard data={data} range={range} name={user.name} />
-      </>
-    );
   } catch (error) {
     if (!isDbConnectivityError(error)) throw error;
+    unreachable = true;
+  }
+
+  if (unreachable) {
     return (
       <>
         {banner}
@@ -67,4 +64,15 @@ export default async function DashboardPage({
       </>
     );
   }
+
+  return (
+    <>
+      {banner}
+      {adminData ? (
+        <AdminDashboard data={adminData} range={range} name={user.name} />
+      ) : (
+        <EmployeeDashboard data={employeeData!} range={range} name={user.name} />
+      )}
+    </>
+  );
 }
