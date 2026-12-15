@@ -24,6 +24,11 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
+  // KelinConnect mobile uses Bearer tokens (not the browser cookie).
+  if (request.nextUrl.pathname.startsWith("/api/kelin-connect")) {
+    return NextResponse.next();
+  }
+
   if (request.nextUrl.pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
