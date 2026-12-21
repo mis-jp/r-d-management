@@ -172,9 +172,9 @@ function SidebarContent({
         )}
       >
         {collapsed ? (
-          <BrandLogo mark className="size-9" />
+          <BrandLogo mark className="h-auto w-12" />
         ) : (
-          <BrandLogo className="h-11 w-auto max-w-full object-contain" />
+          <BrandLogo className="h-auto w-full max-w-[10.5rem] object-contain" />
         )}
       </div>
       <nav className="flex-1 overflow-y-auto px-3 py-4 scrollbar-thin">

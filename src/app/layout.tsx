@@ -20,7 +20,7 @@ const display = Fraunces({
 export const metadata: Metadata = {
   title: { default: "R&D Management", template: "%s · R&D Management" },
   description: "Task management for the Research & Development department.",
-  icons: { icon: "/brand/rd-management-mark.webp" },
+  icons: { icon: "/brand/kelin-mark.webp" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

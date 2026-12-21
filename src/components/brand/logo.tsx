@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 
 type Props = {
   className?: string;
-  /** Compact mark for the collapsed sidebar; wide banner everywhere else. */
+  /** Compact mark for the collapsed sidebar; full banner everywhere else. */
   mark?: boolean;
   priority?: boolean;
   /** Soft rainbow glow in dark theme (CSS-gated; off in light / reduced-motion). */
@@ -10,27 +10,31 @@ type Props = {
 };
 
 /**
- * Brand logo. Ships as AVIF + WebP under `/public/brand`. The UI uses WebP for
- * broad browser support; the AVIF copy is kept for the smallest asset size.
- * Transparent variants knock out the original black matte so the mark sits
- * cleanly on colored panels.
+ * Kelin Graphics System logo. Ships as AVIF + WebP under `/public/brand`.
+ * The UI uses WebP for broad browser support; the AVIF copy is kept for the
+ * smallest asset size. Transparent variants knock out the original black
+ * matte so the mark sits cleanly on colored panels.
  */
 export function BrandLogo({ className, mark = false, priority = false, glow = true }: Props) {
-  const base = mark ? "/brand/rd-management-mark-transparent" : "/brand/rd-management-logo-transparent";
+  const base = mark ? "/brand/kelin-mark-transparent" : "/brand/kelin-logo-transparent";
   const size = mark
-    ? { width: 40, height: 40, className: cn("size-8 object-contain", glow && "brand-logo-glow", className) }
+    ? {
+        width: 256,
+        height: 214,
+        className: cn("h-10 w-auto object-contain", glow && "brand-logo-glow", className),
+      }
     : {
         // Intrinsic pixel size of the transparent banner asset (keeps CSS aspect-ratio honest).
-        width: 938,
-        height: 522,
-        className: cn("h-9 w-auto max-w-full object-contain object-left", glow && "brand-logo-glow", className),
+        width: 1002,
+        height: 838,
+        className: cn("h-auto w-40 max-w-full object-contain object-left", glow && "brand-logo-glow", className),
       };
 
   return (
     // eslint-disable-next-line @next/next/no-img-element -- static brand asset
     <img
       src={`${base}.webp`}
-      alt="R&D Management"
+      alt="Kelin Graphics System"
       width={size.width}
       height={size.height}
       className={size.className}

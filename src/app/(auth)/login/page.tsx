@@ -67,7 +67,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
           {/* Brand hero */}
           <section className="relative text-white lg:p-12 lg:pr-10">
-            <BrandLogo className="h-14 w-auto max-w-[16rem] sm:h-[4.5rem] sm:max-w-[20rem]" priority />
+            <BrandLogo className="h-auto w-[13.5rem] max-w-full sm:w-[16.5rem]" priority />
             <p className="sr-only">R&amp;D Management</p>
 
             <h1 className="mt-6 max-w-xl font-display text-[2.25rem] leading-[1.05] tracking-tight drop-shadow-[0_2px_24px_rgba(0,0,0,0.45)] sm:mt-8 sm:text-5xl lg:text-[3.25rem]">
