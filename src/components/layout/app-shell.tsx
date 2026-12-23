@@ -28,6 +28,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import type { Department } from "@/lib/departments";
+import { DepartmentSwitcher } from "./department-switcher";
 import { GlobalSearch } from "./global-search";
 import { managementNavFor, titleForPath, workspaceNavFor, type NavItem } from "./nav-items";
 
@@ -35,8 +37,10 @@ export type ShellUser = { id: string; name: string; email: string; role: Role; a
 
 type Props = {
   user: ShellUser;
+  department: Department;
   departmentLabel: string;
-  canSwitchDepartment: boolean;
+  /** Departments this admin can switch between; empty unless they administer 2+. */
+  departmentOptions: Department[];
   notificationSlot: React.ReactNode;
   initialCollapsed: boolean;
   children: React.ReactNode;
@@ -44,13 +48,15 @@ type Props = {
 
 export function AppShell({
   user,
+  department,
   departmentLabel,
-  canSwitchDepartment,
+  departmentOptions,
   notificationSlot,
   initialCollapsed,
   children,
 }: Props) {
   const pathname = usePathname();
+  const canSwitchDepartment = departmentOptions.length >= 2;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -132,6 +138,7 @@ export function AppShell({
               <li className="truncate font-medium text-slate-900">{titleForPath(pathname)}</li>
             </ol>
           </nav>
+          {canSwitchDepartment && <DepartmentSwitcher current={department} options={departmentOptions} />}
           <GlobalSearch role={user.role} />
           <ThemeToggle />
           {notificationSlot}

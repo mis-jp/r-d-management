@@ -1,15 +1,27 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { unstable_cache } from "next/cache";
+import { hashPassword } from "@/lib/auth/password";
 import { CACHE_TAGS, userCacheTag } from "@/lib/cache";
+import { AVATAR_COLORS } from "@/lib/constants";
 import { dbFor } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
-import { chooseDepartment, DEPARTMENTS, type Department, type DepartmentChoice } from "@/lib/departments";
+import {
+  chooseDepartment,
+  DEPARTMENTS,
+  isCreativesAdminEmployeeId,
+  type Department,
+  type DepartmentChoice,
+} from "@/lib/departments";
 
 export type DepartmentAccountRow = {
   department: Department;
+  /** Empty when the account is not created yet (see `pending`). */
   userId: string;
   role: "ADMIN" | "EMPLOYEE";
   sessionVersion: number;
+  /** Configured Creatives admin without a Creatives row yet; created on first pick. */
+  pending?: true;
 };
 
 /**
@@ -53,7 +65,13 @@ export async function departmentAccountsFor(identity: {
         : [];
     }),
   );
-  return perDepartment.flat();
+  const accounts: DepartmentAccountRow[] = perDepartment.flat();
+
+  const hasCreatives = accounts.some((a) => a.department === "creatives");
+  if (!hasCreatives && accounts.length && employeeIds.some(isCreativesAdminEmployeeId)) {
+    accounts.push({ department: "creatives", userId: "", role: "ADMIN", sessionVersion: 0, pending: true });
+  }
+  return accounts;
 }
 
 /** Same person's accounts, starting from a signed-in user in one department. */
@@ -71,11 +89,64 @@ export async function departmentAccountsForUser(
   });
 }
 
+function pickAvatarColor(seed: string) {
+  let hash = 0;
+  for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+}
+
+/**
+ * Creates the Creatives admin account for a configured Creatives admin the first time
+ * they open Creatives, copying name/email/employee ID from their current account.
+ */
+export async function ensureDepartmentAccount(
+  account: DepartmentAccountRow,
+  source: { department: Department; userId: string },
+): Promise<DepartmentAccountRow> {
+  if (!account.pending) return account;
+  const me = await withDbRetry(() =>
+    dbFor(source.department).user.findUnique({
+      where: { id: source.userId },
+      select: { name: true, email: true, employeeId: true, jobTitle: true, phone: true },
+    }),
+  );
+  if (!me || !isCreativesAdminEmployeeId(me.employeeId)) throw new Error("Not a Creatives admin.");
+
+  const client = dbFor(account.department);
+  const existing = await withDbRetry(() =>
+    client.user.findFirst({
+      where: { OR: [{ employeeId: me.employeeId! }, { email: me.email.toLowerCase() }] },
+      select: { id: true, role: true, sessionVersion: true },
+    }),
+  );
+  if (existing) {
+    return { department: account.department, userId: existing.id, role: existing.role, sessionVersion: existing.sessionVersion };
+  }
+
+  const created = await withDbRetry(async () =>
+    client.user.create({
+      data: {
+        name: me.name.slice(0, 120),
+        email: me.email.toLowerCase(),
+        employeeId: me.employeeId,
+        role: "ADMIN",
+        passwordHash: await hashPassword(randomBytes(32).toString("base64url")),
+        jobTitle: me.jobTitle,
+        phone: me.phone,
+        department: "Creatives",
+        avatarColor: pickAvatarColor(me.email),
+      },
+      select: { id: true, role: true, sessionVersion: true },
+    }),
+  );
+  return { department: account.department, userId: created.id, role: created.role, sessionVersion: created.sessionVersion };
+}
+
 /** Whether the signed-in user picks a department (admin of 2+), cached briefly for the app shell. */
 export function departmentChoiceForUser(department: Department, userId: string): Promise<DepartmentChoice> {
   return unstable_cache(
     async () => chooseDepartment(await departmentAccountsForUser(department, userId), department),
-    ["department-choice", department, userId],
+    ["department-choice-v2", department, userId],
     { revalidate: 120, tags: [CACHE_TAGS.users, userCacheTag(userId)] },
   )();
 }

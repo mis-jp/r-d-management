@@ -17,8 +17,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AppShell
       user={user}
+      department={department}
       departmentLabel={DEPARTMENT_LABEL[department]}
-      canSwitchDepartment={choice?.mode === "pick"}
+      departmentOptions={choice?.mode === "pick" ? choice.options : []}
       initialCollapsed={store.get("sidebar")?.value === "collapsed"}
       notificationSlot={
         <Suspense fallback={<NotificationBellFallback />}>
