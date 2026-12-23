@@ -5,7 +5,7 @@ import { Columns3, Hand, LayoutList, ListTodo, SearchX } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { firstParam } from "@/lib/utils";
 import { parseTaskFilters } from "@/lib/validations/task";
-import { listTags, listTasks, listTasksForView } from "@/server/repositories/task-repository";
+import { listFilterTags, listTasks, listTasksForView } from "@/server/repositories/task-repository";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
@@ -35,7 +35,7 @@ export default async function MyTasksPage({ searchParams }: { searchParams: SP }
 
   const effective = { ...filters, sort: filters.sort ?? "due" } as const;
   const [tags, listResult, boardTasks] = await Promise.all([
-    listTags(),
+    listFilterTags(),
     view === "list" ? listTasks(user, "mine", effective) : null,
     view === "board" ? listTasksForView(user, "mine", effective) : null,
   ]);

@@ -75,6 +75,7 @@ export async function recentNotifications(userId: string, take = 8) {
             message: true,
             isRead: true,
             createdAt: true,
+            taskId: true,
             task: { select: { taskKey: true } },
           },
         }),

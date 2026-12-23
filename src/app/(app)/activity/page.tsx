@@ -26,6 +26,8 @@ const GROUPS: Record<string, ActivityAction[]> = {
     "DUE_DATE_CHANGED",
     "TASK_ARCHIVED",
     "TASK_UNARCHIVED",
+    "TASK_BINNED",
+    "TASK_RESTORED",
     "TASK_DELETED",
   ],
   assignment: ["ASSIGNEE_CHANGED", "TASK_CLAIMED", "RETURNED_TO_OPEN"],
@@ -73,7 +75,7 @@ const loadActivityPage = cachedQuery(
     });
   },
   ["activity-page"],
-  { revalidate: 30, tags: [CACHE_TAGS.activity] },
+  { revalidate: 60, tags: [CACHE_TAGS.activity] },
   (res) => ({ ...res, entries: res.entries.map((e) => ({ ...e, createdAt: toDate(e.createdAt) })) }),
 );
 

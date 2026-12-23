@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Avatar, EmptyState, PageHeader, ProgressBar, StatCard } from "@/components/ui/misc";
 import { RangeSelect } from "@/components/shared/url-controls";
-import { HorizontalBars } from "@/components/charts/charts";
+import { HorizontalBars } from "@/components/charts/charts-lazy";
 import { EmployeeShareChart } from "@/components/charts/employee-share-chart";
 
 export const metadata: Metadata = { title: "Team Workload" };

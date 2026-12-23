@@ -2,7 +2,7 @@ import type { Role, TaskStatus } from "@prisma/client";
 import { CLOSED_STATUSES, EMPLOYEE_STATUSES } from "@/lib/constants";
 
 type Viewer = { id: string; role: Role };
-type BoardTask = { status: TaskStatus; assigneeId: string | null; isArchived: boolean };
+type BoardTask = { status: TaskStatus; assigneeId: string | null; isArchived: boolean; deletedAt?: Date | string | null };
 
 /**
  * Whether the viewer may change this card directly on the board (drag it or adjust progress).
@@ -12,7 +12,7 @@ type BoardTask = { status: TaskStatus; assigneeId: string | null; isArchived: bo
  * The server re-checks all of this; this only decides what the UI offers.
  */
 export function canEditOnBoard(viewer: Viewer, task: BoardTask): boolean {
-  if (task.isArchived) return false;
+  if (task.isArchived || task.deletedAt) return false;
   if (viewer.role === "ADMIN") return true;
   if (task.assigneeId !== viewer.id) return false;
   return !CLOSED_STATUSES.includes(task.status);

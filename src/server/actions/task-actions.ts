@@ -99,6 +99,29 @@ export async function deleteTaskAction(taskId: string): Promise<ActionResult> {
   redirect("/tasks?deleted=1");
 }
 
+/** List-row delete: stay on the current page instead of redirecting. */
+export async function moveTaskToBinAction(taskId: string): Promise<ActionResult> {
+  try {
+    const user = await actor();
+    await tasks.deleteTask(user, idSchema.parse(taskId));
+    refresh();
+    return { ok: true, message: "Task moved to the recycle bin. You can restore it within 30 days." };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+export async function restoreTaskFromBinAction(taskId: string): Promise<ActionResult> {
+  try {
+    const user = await actor();
+    await tasks.restoreTaskFromBin(user, idSchema.parse(taskId));
+    refresh();
+    return { ok: true, message: "Task restored from the recycle bin." };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
 export async function setArchivedAction(taskId: string, archived: boolean): Promise<ActionResult> {
   try {
     const user = await actor();
@@ -155,9 +178,14 @@ export async function logTimeAction(_prev: FormState, formData: FormData): Promi
 export async function addCommentAction(_prev: FormState, formData: FormData): Promise<FormState> {
   try {
     const user = await actor();
-    const parsed = commentSchema.safeParse(formToObject(formData));
+    const files = filesFromForm(formData);
+    const raw = formToObject(formData);
+    const body = typeof raw.body === "string" ? raw.body.trim() : "";
+    if (!body && files.length) raw.body = files.length === 1 ? "Attached a progress file." : `Attached ${files.length} progress files.`;
+    const parsed = commentSchema.safeParse(raw);
     if (!parsed.success) return fromZodError(parsed.error);
     await tasks.addComment(user, parsed.data.taskId, parsed.data.kind, parsed.data.body);
+    if (files.length) await tasks.addAttachments(user, parsed.data.taskId, files);
     refresh();
     return { ok: true, message: parsed.data.kind === "PROGRESS_UPDATE" ? "Progress update posted." : "Comment added." };
   } catch (error) {

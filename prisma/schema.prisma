@@ -47,6 +47,8 @@ enum ActivityAction {
   TASK_REOPENED
   TASK_ARCHIVED
   TASK_UNARCHIVED
+  TASK_BINNED
+  TASK_RESTORED
   TASK_DELETED
   COMMENT_ADDED
   ATTACHMENT_ADDED
@@ -98,6 +100,7 @@ model User {
 
   assignedTasks   Task[]         @relation("TaskAssignee")
   createdTasks    Task[]         @relation("TaskCreator")
+  deletedTasks    Task[]         @relation("TaskDeleter")
   comments        Comment[]
   activities      ActivityLog[]  @relation("ActivityActor")
   subjectActivity ActivityLog[]  @relation("ActivitySubjectUser")
@@ -105,6 +108,8 @@ model User {
   attachments     Attachment[]
 
   @@index([role, isActive])
+  @@index([isActive])
+  @@index([name])
 }
 
 model Task {
@@ -124,11 +129,15 @@ model Task {
   estimatedMinutes Int?
   actualMinutes    Int?
   isArchived       Boolean    @default(false)
+  /** When set, the task is in the recycle bin. Restorable for 30 days, then purged. */
+  deletedAt        DateTime?
+  deletedById      String?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
   assignee      User?          @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   createdBy     User           @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedBy     User?          @relation("TaskDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
   tags          Tag[]
   comments      Comment[]
   activities    ActivityLog[]
@@ -137,11 +146,20 @@ model Task {
 
   @@index([status])
   @@index([assigneeId])
+  @@index([createdById])
+  @@index([deletedById])
   @@index([dueDate])
   @@index([priority])
   @@index([isArchived])
+  @@index([deletedAt])
   @@index([completedAt])
+  @@index([createdAt])
+  @@index([updatedAt])
   @@index([isArchived, assigneeId, status])
+  @@index([deletedAt, isArchived, updatedAt])
+  @@index([deletedAt, isArchived, assigneeId])
+  @@index([deletedAt, isArchived, status])
+  @@index([deletedAt, assigneeId, isArchived])
 }
 
 model Tag {
@@ -150,6 +168,8 @@ model Tag {
   color     String?  @db.VarChar(20)
   createdAt DateTime @default(now())
   tasks     Task[]
+
+  @@index([createdAt])
 }
 
 model Comment {
@@ -165,6 +185,8 @@ model Comment {
   author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
 
   @@index([taskId, createdAt])
+  @@index([authorId])
+  @@index([createdAt])
 }
 
 model ActivityLog {
@@ -183,7 +205,10 @@ model ActivityLog {
 
   @@index([taskId, createdAt])
   @@index([actorId])
+  @@index([subjectUserId])
   @@index([createdAt])
+  @@index([action])
+  @@index([action, createdAt])
 }
 
 model Notification {
@@ -200,6 +225,9 @@ model Notification {
 
   @@index([recipientId, isRead])
   @@index([recipientId, createdAt])
+  @@index([taskId])
+  @@index([isRead])
+  @@index([createdAt])
 }
 
 model Attachment {
@@ -210,12 +238,16 @@ model Attachment {
   storageKey   String   @unique @db.VarChar(255)
   mimeType     String   @db.VarChar(120)
   sizeBytes    Int
+  /// File bytes stored in Postgres so Vercel can serve attachments without a writable disk.
+  data         Bytes?
   createdAt    DateTime @default(now())
 
   task       Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
 
   @@index([taskId])
+  @@index([uploadedById])
+  @@index([createdAt])
 }
 
 /// Monotonic counters used for concurrency-safe key generation (e.g. task keys).

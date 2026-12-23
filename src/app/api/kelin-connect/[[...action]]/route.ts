@@ -1,21 +1,37 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
-import { resolveRange } from "@/lib/date-range";
 import { notFound } from "@/lib/errors";
 import type { SessionUser } from "@/lib/auth/session";
+import { daysLeftInBin } from "@/lib/bin";
+import { revalidateTasks } from "@/lib/cache";
 import {
   claimTask,
   createTask,
+  deleteTask,
   getTaskForViewer,
+  getAttachmentForViewer,
+  listAttachmentsForViewer,
+  listCommentsForViewer,
+  purgeExpiredBinTasks,
+  restoreTaskFromBin,
+  setArchived,
   updateTask,
   updateWork,
+  addAttachments,
   addComment,
   assignTask,
 } from "@/server/services/task-service";
-import { getAdminDashboard, getEmployeeDashboard } from "@/server/services/metrics-service";
+import { filesFromForm, readUpload } from "@/server/services/attachment-storage";
+import { canComment, canUpdateWork, canViewTaskDiscussion } from "@/lib/permissions";
+import { getMobileMetrics } from "@/server/services/metrics-service";
+import { loadMobileHome } from "@/server/services/mobile-home-service";
 import { listUsers } from "@/server/repositories/user-repository";
-import { listOpenTasks, listTasks } from "@/server/repositories/task-repository";
+import {
+  getMobileTask,
+  listBinTasks,
+  listMobileTasks,
+} from "@/server/repositories/task-repository";
 import {
   markAllRead,
   markRead,
@@ -37,6 +53,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const preferredRegion = "sin1";
+export const maxDuration = 60;
 
 type Ctx = { params: Promise<{ action?: string[] }> };
 
@@ -90,14 +108,84 @@ async function loadVisibleTask(user: SessionUser, idOrKey: string) {
   return task;
 }
 
+async function loadMobileVisibleTask(user: SessionUser, idOrKey: string) {
+  const raw = String(idOrKey || "").trim();
+  if (!raw) throw notFound("Task not found.");
+  const task = await getMobileTask(user, raw);
+  if (!task) throw notFound("Task not found.");
+  return task;
+}
+
+function mapNotification(n: {
+  id: string;
+  type: string;
+  message: string;
+  isRead: boolean;
+  createdAt: Date;
+  taskId?: string | null;
+  task?: { taskKey: string } | null;
+}) {
+  return {
+    id: n.id,
+    type: n.type,
+    message: n.message,
+    isRead: n.isRead,
+    createdAt: n.createdAt.toISOString(),
+    taskId: n.taskId ?? null,
+    taskKey: n.task?.taskKey ?? null,
+  };
+}
+
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: corsHeaders() });
+}
+
+function mapComment(c: {
+  id: string;
+  taskId: string;
+  authorId: string;
+  authorName?: string;
+  author?: { name: string };
+  kind: string;
+  body: string;
+  createdAt: Date | string;
+}) {
+  return {
+    id: c.id,
+    taskId: c.taskId,
+    authorId: c.authorId,
+    authorName: c.authorName ?? c.author?.name ?? null,
+    kind: c.kind,
+    body: c.body,
+    createdAt: new Date(c.createdAt).toISOString(),
+  };
+}
+
+function mapAttachment(a: {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: Date | string;
+  uploadedBy: { id: string; name: string };
+}) {
+  return {
+    id: a.id,
+    fileName: a.fileName,
+    mimeType: a.mimeType,
+    sizeBytes: a.sizeBytes,
+    createdAt: new Date(a.createdAt).toISOString(),
+    uploadedById: a.uploadedBy.id,
+    uploadedByName: a.uploadedBy.name,
+  };
 }
 
 async function handle(req: NextRequest, ctx: Ctx) {
   const { action } = await ctx.params;
   const key = normalizeAction(action);
-  const body = req.method === "GET" ? {} : await readJson(req);
+  const contentType = req.headers.get("content-type") || "";
+  const isMultipart = req.method !== "GET" && contentType.toLowerCase().includes("multipart/form-data");
+  const body = req.method === "GET" || isMultipart ? {} : await readJson(req);
 
   try {
     if (key === "health" || key === "") {
@@ -127,6 +215,37 @@ async function handle(req: NextRequest, ctx: Ctx) {
       return ok({ user: mapUser({ ...user, isActive: true }) });
     }
 
+    if (key === "home" || key === "bootstrap") {
+      let sessionUser = await resolveMobileUser(req);
+      let issued: { token: string; expiresAt: string } | null = null;
+      if (!sessionUser) {
+        const session = await findUserForKelinExchange({
+          emails: collectEmails(body),
+          employeeIds: collectEmployeeIds(body),
+        });
+        sessionUser = {
+          id: session.user.id,
+          name: session.user.name,
+          email: session.user.email,
+          role: session.user.role === "ADMIN" ? "ADMIN" : "EMPLOYEE",
+          jobTitle: session.user.jobTitle ?? null,
+          avatarColor: null,
+        };
+        issued = { token: session.token, expiresAt: session.expiresAt };
+      }
+      const home = await loadMobileHome(sessionUser);
+      return ok({
+        user: mapUser({ ...sessionUser, isActive: true }),
+        users: home.users.map(mapUser),
+        myTasks: home.myTasks.map(mapTask),
+        openTasks: home.openTasks.map(mapTask),
+        allTasks: home.allTasks.map(mapTask),
+        notifications: home.notifications.map(mapNotification),
+        metrics: home.metrics,
+        ...(issued ?? {}),
+      });
+    }
+
     const user = await requireMobileUser(req);
 
     switch (key) {
@@ -145,29 +264,29 @@ async function handle(req: NextRequest, ctx: Ctx) {
       case "tasks_list": {
         const mine = body.mine === true || body.mine === 1;
         const open = body.open === true || body.open === 1;
-        const status = typeof body.status === "string" ? body.status : undefined;
-        const q = typeof body.q === "string" ? body.q : undefined;
-        const limit = Number(body.limit || 200);
+        const limit = Math.min(Number(body.limit || 200), 200);
         if (open) {
-          const res = await listOpenTasks(
-            user,
-            { page: 1, status: status as never, q },
-            Math.min(limit, 200),
-          );
-          return ok(res.items.map(mapTask));
+          const items = await listMobileTasks(user, "open", limit);
+          return ok(items.map(mapTask));
         }
         const scope = mine || user.role !== "ADMIN" ? "mine" : "all";
-        const res = await listTasks(
-          user,
-          scope,
-          { page: 1, status: status as never, q },
-          Math.min(limit, 200),
-        );
-        return ok(res.items.map(mapTask));
+        const items = await listMobileTasks(user, scope, limit);
+        return ok(items.map(mapTask));
       }
       case "tasks_get": {
-        const task = await loadVisibleTask(user, String(body.id || body.key || ""));
-        return ok(mapTask(task as never));
+        const task = await loadMobileVisibleTask(user, String(body.id || body.key || ""));
+        const [attachments, comments] = await Promise.all([
+          listAttachmentsForViewer(user, task.id),
+          listCommentsForViewer(user, task.id),
+        ]);
+        return ok({
+          ...mapTask(task as never),
+          attachments: attachments.map(mapAttachment),
+          comments: comments.map(mapComment),
+          canUpload: canUpdateWork(user, task),
+          canComment: canComment(user, task) && canViewTaskDiscussion(user, task),
+          canViewDiscussion: canViewTaskDiscussion(user, task),
+        });
       }
       case "tasks_create": {
         if (user.role !== "ADMIN") return fail(403, "Admin access required.");
@@ -185,6 +304,7 @@ async function handle(req: NextRequest, ctx: Ctx) {
           "tagIds[]": [],
           newTags: [],
         });
+        revalidateTasks();
         const full = await loadVisibleTask(user, created.taskKey);
         return ok(mapTask(full as never), 201);
       }
@@ -213,14 +333,59 @@ async function handle(req: NextRequest, ctx: Ctx) {
             progress: body.progress != null ? Number(body.progress) : undefined,
           });
         }
+        revalidateTasks();
         const refreshed = await loadVisibleTask(user, existing.taskKey);
         return ok(mapTask(refreshed as never));
       }
       case "tasks_claim": {
         const existing = await loadVisibleTask(user, String(body.id || body.key || ""));
         const claimed = await claimTask(user, existing.id);
+        revalidateTasks();
         const refreshed = await loadVisibleTask(user, claimed.taskKey);
         return ok(mapTask(refreshed as never));
+      }
+      case "tasks_archive": {
+        if (user.role !== "ADMIN") return fail(403, "Admin access required.");
+        const existing = await loadVisibleTask(user, String(body.id || body.key || ""));
+        const archived = body.archived !== false && body.archived !== 0 && body.archived !== "false";
+        await setArchived(user, existing.id, archived);
+        revalidateTasks();
+        if (archived) return ok({ ok: true, taskKey: existing.taskKey, archived: true });
+        const refreshed = await loadVisibleTask(user, existing.taskKey);
+        return ok(mapTask(refreshed as never));
+      }
+      case "tasks_delete":
+      case "tasks_bin": {
+        if (user.role !== "ADMIN") return fail(403, "Admin access required.");
+        const existing = await loadVisibleTask(user, String(body.id || body.key || ""));
+        const result = await deleteTask(user, existing.id);
+        revalidateTasks();
+        return ok({ ok: true, taskKey: result.taskKey, deleted: true });
+      }
+      case "tasks_restore": {
+        if (user.role !== "ADMIN") return fail(403, "Admin access required.");
+        const raw = String(body.id || body.key || "").trim();
+        if (!raw) return fail(400, "Task id is required.");
+        let taskId = raw;
+        const byKey = await withDbRetry(() => db.task.findUnique({ where: { taskKey: raw }, select: { id: true } }));
+        if (byKey) taskId = byKey.id;
+        const restored = await restoreTaskFromBin(user, taskId);
+        revalidateTasks();
+        const refreshed = await loadVisibleTask(user, restored.taskKey);
+        return ok(mapTask(refreshed as never));
+      }
+      case "tasks_bin_list": {
+        if (user.role !== "ADMIN") return fail(403, "Admin access required.");
+        await purgeExpiredBinTasks().catch((error) => console.error("[bin-purge]", error));
+        const rows = await listBinTasks();
+        return ok(
+          rows.map((task) =>
+            mapTask({
+              ...task,
+              daysLeftInBin: task.deletedAt ? daysLeftInBin(task.deletedAt) : 0,
+            }),
+          ),
+        );
       }
       case "tasks_status": {
         const existing = await loadVisibleTask(user, String(body.id || body.key || ""));
@@ -228,21 +393,13 @@ async function handle(req: NextRequest, ctx: Ctx) {
           status: String(body.status || "") as never,
           progress: body.progress != null ? Number(body.progress) : undefined,
         });
+        revalidateTasks();
         const refreshed = await loadVisibleTask(user, existing.taskKey);
         return ok(mapTask(refreshed as never));
       }
       case "notifications_list": {
         const rows = await recentNotifications(user.id, Number(body.limit || 50));
-        return ok(
-          rows.map((n) => ({
-            id: n.id,
-            type: n.type,
-            message: n.message,
-            isRead: n.isRead,
-            createdAt: n.createdAt.toISOString(),
-            taskKey: n.task?.taskKey ?? null,
-          })),
-        );
+        return ok(rows.map(mapNotification));
       }
       case "notifications_read": {
         if (Array.isArray(body.ids) && body.ids.length) {
@@ -253,47 +410,88 @@ async function handle(req: NextRequest, ctx: Ctx) {
         return ok({ ok: true });
       }
       case "metrics_summary": {
-        const range = resolveRange("30d");
-        if (user.role === "ADMIN") {
-          const dash = await getAdminDashboard(range);
-          return ok({
-            totals: {
-              total: dash.counts.active + dash.counts.completed,
-              completed: dash.counts.completed,
-              inProgress: dash.counts.inProgress,
-              inReview: dash.counts.inReview,
-              notStarted: dash.counts.open,
-              openUnassigned: dash.counts.open,
-              overdue: dash.counts.overdue,
-            },
-            byUser: dash.workload.map((w) => ({
-              userId: w.id,
-              name: w.name,
-              active: w.active,
-              overdue: w.overdue,
-              completed: w.completedInRange,
-            })),
-          });
-        }
-        const dash = await getEmployeeDashboard(user.id, range);
-        return ok({
-          totals: {
-            total: dash.counts.active + dash.counts.completedInRange,
-            completed: dash.counts.completedInRange,
-            inProgress: dash.counts.active,
-            inReview: 0,
-            notStarted: 0,
-            openUnassigned: dash.counts.openAvailable,
-            overdue: dash.counts.overdue,
-          },
-          byUser: [],
-        });
+        return ok(await getMobileMetrics(user));
+      }
+      case "comments_list": {
+        const task = await loadMobileVisibleTask(
+          user,
+          String(body.taskId || body.id || body.key || ""),
+        );
+        const rows = await listCommentsForViewer(user, task.id);
+        return ok(rows.map(mapComment));
       }
       case "comments_add": {
-        const taskId = String(body.taskId || "");
-        const text = String(body.body || "");
-        const comment = await addComment(user, taskId, "COMMENT", text);
-        return ok(comment, 201);
+        const text = String(body.body || "").trim();
+        if (!text) return fail(400, "taskId and body are required.");
+        const existing = await loadMobileVisibleTask(
+          user,
+          String(body.taskId || body.id || body.key || ""),
+        );
+        const kind = body.kind === "PROGRESS_UPDATE" ? "PROGRESS_UPDATE" : "COMMENT";
+        await addComment(user, existing.id, kind, text);
+        const created = await withDbRetry(() =>
+          db.comment.findFirst({
+            where: { taskId: existing.id, authorId: user.id },
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              taskId: true,
+              authorId: true,
+              kind: true,
+              body: true,
+              createdAt: true,
+              author: { select: { name: true } },
+            },
+          }),
+        );
+        if (!created) return fail(500, "Comment was not saved.");
+        return ok(mapComment(created), 201);
+      }
+      case "attachments_list": {
+        const task = await loadMobileVisibleTask(
+          user,
+          String(body.taskId || body.id || body.key || ""),
+        );
+        const rows = await listAttachmentsForViewer(user, task.id);
+        return ok(rows.map(mapAttachment));
+      }
+      case "attachments_upload": {
+        if (!isMultipart) return fail(400, "Upload the file as multipart form data.");
+        const form = await req.formData();
+        const existing = await loadMobileVisibleTask(
+          user,
+          String(form.get("taskId") || form.get("id") || form.get("key") || ""),
+        );
+        const files = filesFromForm(form);
+        if (!files.length) return fail(400, "Choose at least one file.");
+        await addAttachments(user, existing.id, files);
+        revalidateTasks();
+        const rows = await listAttachmentsForViewer(user, existing.id);
+        return ok(rows.map(mapAttachment), 201);
+      }
+      case "attachments_download":
+      case "attachments_get": {
+        const attachmentId = String(body.id || req.nextUrl.searchParams.get("id") || "").trim();
+        if (!attachmentId) return fail(400, "Attachment id is required.");
+        const attachment = await getAttachmentForViewer(user, attachmentId);
+        if (!attachment) return fail(404, "Attachment not found.");
+        let bytes: Buffer;
+        try {
+          bytes = await readUpload(attachment.storageKey, attachment.data);
+        } catch {
+          return fail(404, "File is missing from storage.");
+        }
+        const inline = req.nextUrl.searchParams.get("inline") === "1";
+        return new Response(new Uint8Array(bytes), {
+          headers: {
+            ...corsHeaders(),
+            "Content-Type": attachment.mimeType,
+            "Content-Length": String(bytes.length),
+            "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+          },
+        });
       }
       default:
         return fail(404, `Unknown action: ${action}`);

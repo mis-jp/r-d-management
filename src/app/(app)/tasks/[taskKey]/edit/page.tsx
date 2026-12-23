@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/session";
 import { toDateInputValue } from "@/lib/utils";
-import { getTaskByKey, listTags } from "@/server/repositories/task-repository";
+import { getTaskForEdit, listFilterTags } from "@/server/repositories/task-repository";
 import { PageHeader } from "@/components/ui/misc";
 import { TaskForm } from "@/components/tasks/task-form";
 
@@ -11,8 +11,8 @@ export const metadata: Metadata = { title: "Edit Task" };
 export default async function EditTaskPage({ params }: { params: Promise<{ taskKey: string }> }) {
   await requireAdmin();
   const { taskKey } = await params;
-  const [task, tags] = await Promise.all([getTaskByKey(decodeURIComponent(taskKey)), listTags()]);
-  if (!task) notFound();
+  const [task, tags] = await Promise.all([getTaskForEdit(decodeURIComponent(taskKey)), listFilterTags()]);
+  if (!task || task.deletedAt) notFound();
 
   return (
     <>

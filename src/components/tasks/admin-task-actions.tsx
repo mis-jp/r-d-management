@@ -45,7 +45,7 @@ type Props = {
     attachmentCount: number;
   };
   employees: Employee[];
-  /** Only the admin who created the task may delete it; the server enforces this too. */
+  /** Any admin may move a task to the recycle bin; the server enforces this too. */
   canDelete: boolean;
 };
 
@@ -168,13 +168,11 @@ export function AdminTaskActions({ task, employees, canDelete }: Props) {
             >
               <Trash2 /> Delete task
             </Button>
-            <p className="mt-1.5 text-xs text-slate-500">Permanent. Archive it instead to keep the history.</p>
+            <p className="mt-1.5 text-xs text-slate-500">
+              Goes to the recycle bin. Restore it within 30 days, or it is permanently deleted.
+            </p>
           </div>
-        ) : (
-          <p className="mt-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            Only {task.createdByName}, who created this task, can delete it.
-          </p>
-        )}
+        ) : null}
       </CardBody>
 
       <Dialog open={dialog === "assign"} onOpenChange={(o) => setDialog(o ? "assign" : null)}>
@@ -269,26 +267,26 @@ export function AdminTaskActions({ task, employees, canDelete }: Props) {
       {canDelete && (
         <Dialog open={dialog === "delete"} onOpenChange={(o) => (o ? setDialog("delete") : closeDelete())}>
           <DialogContent
-            title={`Delete ${task.taskKey} permanently?`}
-            description={`“${task.title}” will be removed for everyone.`}
+            title={`Move ${task.taskKey} to the recycle bin?`}
+            description={`“${task.title}” will leave the task lists. You can restore it from Bin for 30 days.`}
           >
             <div
               role="alert"
-              className="flex gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+              className="flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
             >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden />
               <div className="space-y-1.5">
-                <p className="font-semibold">This cannot be undone.</p>
+                <p className="font-semibold">This is restorable for 30 days.</p>
                 <ul className="list-disc space-y-0.5 pl-4">
                   <li>
                     {task.commentCount} {task.commentCount === 1 ? "comment" : "comments"} and{" "}
-                    {task.attachmentCount} {task.attachmentCount === 1 ? "attachment" : "attachments"} are deleted
-                    with it.
+                    {task.attachmentCount} {task.attachmentCount === 1 ? "attachment" : "attachments"} stay with
+                    the task while it is in the bin.
                   </li>
-                  <li>Its activity history is removed. A record of the deletion stays in the Activity log.</li>
-                  {task.assignee && <li>{task.assignee.name} loses the task and is notified.</li>}
+                  <li>After 30 days with no restore, the task and its files are permanently deleted.</li>
+                  {task.assignee && <li>{task.assignee.name} is notified.</li>}
                 </ul>
-                <p>Not sure? Archive it instead. You can restore archived tasks anytime.</p>
+                <p>Not sure? Archive it instead. Archived tasks can be restored anytime.</p>
               </div>
             </div>
 
@@ -299,7 +297,7 @@ export function AdminTaskActions({ task, employees, canDelete }: Props) {
                 onChange={(e) => setUnderstood(e.target.checked)}
                 className="mt-0.5 size-4 shrink-0 cursor-pointer"
               />
-              <span>I understand this task and its data will be permanently deleted.</span>
+              <span>I understand this task will go to the recycle bin.</span>
             </label>
 
             <DialogFooter>
@@ -307,7 +305,7 @@ export function AdminTaskActions({ task, employees, canDelete }: Props) {
                 Keep task
               </Button>
               <Button variant="danger" disabled={!understood} loading={pending} onClick={confirmDelete}>
-                <Trash2 /> Delete permanently
+                <Trash2 /> Move to bin
               </Button>
             </DialogFooter>
           </DialogContent>

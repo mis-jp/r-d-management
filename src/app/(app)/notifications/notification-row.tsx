@@ -24,7 +24,7 @@ import {
 } from "@/server/actions/notification-actions";
 import { Button } from "@/components/ui/button";
 import { LocalTime } from "@/components/shared/local-time";
-import type { ShellNotification } from "@/components/layout/app-shell";
+import type { ShellNotification } from "@/components/layout/notification-menu";
 
 const ICONS: Record<NotificationType, typeof Bell> = {
   TASK_ASSIGNED: UserPlus,

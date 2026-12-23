@@ -21,8 +21,8 @@ export async function quickSearch(viewer: SessionUser, rawQuery: string) {
   if (isAdmin) match.push({ assignee: { name: { contains: q } } });
 
   const visibility: Prisma.TaskWhereInput = isAdmin
-    ? { isArchived: false }
-    : { OR: [{ assigneeId: viewer.id, isArchived: false }, openTaskWhere()] };
+    ? { isArchived: false, deletedAt: null }
+    : { OR: [{ assigneeId: viewer.id, isArchived: false, deletedAt: null }, openTaskWhere()] };
 
   return withDbRetry(async () => {
     const [tasks, people] = await Promise.all([

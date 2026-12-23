@@ -71,6 +71,10 @@ export function describeActivity(entry: ActivityEntry): string {
       return "archived the task";
     case "TASK_UNARCHIVED":
       return "restored the task from the archive";
+    case "TASK_BINNED":
+      return "moved the task to the recycle bin";
+    case "TASK_RESTORED":
+      return "restored the task from the recycle bin";
     case "TASK_DELETED": {
       // The task row is gone, so the key and title are kept in the entry itself.
       const key = str(field(oldValue, "taskKey"));
@@ -101,5 +105,7 @@ export function describeActivity(entry: ActivityEntry): string {
       return "updated their profile";
     case "PASSWORD_CHANGED":
       return "changed their password";
+    default:
+      return "updated the task";
   }
 }

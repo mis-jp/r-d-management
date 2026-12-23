@@ -4,7 +4,7 @@ import { CalendarClock, Hand, SearchX, Timer, UserPlus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { formatDate, formatMinutes } from "@/lib/utils";
 import { parseTaskFilters } from "@/lib/validations/task";
-import { listOpenTasks, listTags, type TaskOpenListItem } from "@/server/repositories/task-repository";
+import { listFilterTags, listOpenTasks, type TaskOpenListItem } from "@/server/repositories/task-repository";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
@@ -13,6 +13,7 @@ import { LocalTime } from "@/components/shared/local-time";
 import { DueDate, OpenBadge, PriorityBadge, TagChip } from "@/components/tasks/badges";
 import { ClaimButton } from "@/components/tasks/claim-button";
 import { TaskFilters } from "@/components/tasks/task-filters";
+import { TaskListActions } from "@/components/tasks/task-list-actions";
 
 export const metadata: Metadata = { title: "OPEN Tasks" };
 
@@ -29,7 +30,7 @@ export default async function OpenTasksPage({
   const hasFilters = Object.keys(filters).some((k) => k !== "page" && k !== "sort" && k !== "dir");
   const [result, tags] = await Promise.all([
     listOpenTasks(user, { ...filters, status: undefined, sort: filters.sort ?? "priority" }, PAGE_SIZE),
-    listTags(),
+    listFilterTags(),
   ]);
 
   return (
@@ -146,7 +147,8 @@ function OpenTaskCard({ task, isAdmin }: { task: TaskOpenListItem; isAdmin: bool
           </dd>
         </div>
       </dl>
-      <div className="mt-auto flex justify-end gap-2 pt-4">
+      <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-4">
+        {isAdmin && <TaskListActions taskId={task.id} taskKey={task.taskKey} title={task.title} isArchived={task.isArchived} />}
         <Button asChild variant="outline" size="sm">
           <Link href={`/tasks/${task.taskKey}`}>Details</Link>
         </Button>

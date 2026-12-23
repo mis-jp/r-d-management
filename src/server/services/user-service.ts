@@ -1,6 +1,6 @@
 import "server-only";
 import type { z } from "zod";
-import { db, type TxClient } from "@/lib/db";
+import { db, dbTransaction, type TxClient } from "@/lib/db";
 import type { SessionUser } from "@/lib/auth/session";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { AVATAR_COLORS } from "@/lib/constants";
@@ -76,7 +76,7 @@ export async function authenticate(identifier: string, password: string) {
 export async function createUser(actor: SessionUser, input: z.infer<typeof createUserSchema>) {
   requireAdmin(actor);
   const passwordHash = await hashPassword(input.password);
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const employeeId = normalizeEmployeeId(input.employeeId);
     await ensureEmailAvailable(tx, input.email);
     await ensureEmployeeIdAvailable(tx, employeeId);
@@ -107,7 +107,7 @@ export async function createUser(actor: SessionUser, input: z.infer<typeof creat
 
 export async function adminUpdateUser(actor: SessionUser, input: z.infer<typeof adminUpdateUserSchema>) {
   requireAdmin(actor);
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const user = await tx.user.findUnique({ where: { id: input.userId }, select: { id: true, role: true, email: true } });
     if (!user) throw notFound("User not found.");
     const employeeId = normalizeEmployeeId(input.employeeId);
@@ -156,7 +156,7 @@ export async function adminUpdateUser(actor: SessionUser, input: z.infer<typeof 
 export async function setUserActive(actor: SessionUser, userId: string, active: boolean) {
   requireAdmin(actor);
   if (userId === actor.id && !active) throw invalid("You cannot deactivate your own account.");
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, role: true, isActive: true } });
     if (!user) throw notFound("User not found.");
     if (user.isActive === active) return;
@@ -178,7 +178,7 @@ export async function adminResetPassword(actor: SessionUser, userId: string, pas
   requireAdmin(actor);
   if (userId === actor.id) throw invalid("Change your own password from your profile page.");
   const passwordHash = await hashPassword(password);
-  await db.$transaction(async (tx) => {
+  await dbTransaction(async (tx) => {
     const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true } });
     if (!user) throw notFound("User not found.");
     await tx.user.update({
@@ -200,7 +200,7 @@ export async function updateOwnProfile(actor: SessionUser, input: z.infer<typeof
       throw invalid("Enter your current password to change your email address.");
     }
   }
-  await db.$transaction(async (tx) => {
+  await dbTransaction(async (tx) => {
     if (emailChanged) await ensureEmailAvailable(tx, input.email, user.id);
     const employeeId = normalizeEmployeeId(input.employeeId);
     await ensureEmployeeIdAvailable(tx, employeeId, user.id);
@@ -236,7 +236,7 @@ export async function changeOwnPassword(actor: SessionUser, currentPassword: str
   }
   const passwordHash = await hashPassword(newPassword);
   return withDbRetry(() =>
-    db.$transaction(async (tx) => {
+    dbTransaction(async (tx) => {
       const updated = await tx.user.update({
         where: { id: actor.id },
         data: { passwordHash, sessionVersion: { increment: 1 } },

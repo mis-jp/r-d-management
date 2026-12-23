@@ -53,7 +53,7 @@ function fetchSessionUser(userId: string) {
         }),
       ),
     ["session-user", userId],
-    { revalidate: 30, tags: [CACHE_TAGS.users, userCacheTag(userId)] },
+    { revalidate: 60, tags: [CACHE_TAGS.users, userCacheTag(userId)] },
   )();
 }
 

@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import type { SessionUser } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
 import { db } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
+import { CACHE_TAGS, userCacheTag } from "@/lib/cache";
 import { signSession, verifySession } from "@/lib/auth/token";
 import { userPublicSelect } from "@/server/repositories/user-repository";
+import { chooseKelinExchangeUser } from "@/lib/kelin-exchange-match";
 
 export type ApiOk<T> = { status: "success"; success: true; data: T };
 export type ApiErr = { status: "error"; success: false; message: string };
@@ -65,6 +68,10 @@ export function mapTask(t: {
   assigneeId?: string | null;
   assignee?: { name?: string | null } | null;
   createdBy?: { name?: string | null } | null;
+  isArchived?: boolean | null;
+  deletedAt?: Date | string | null;
+  deletedBy?: { name?: string | null } | null;
+  daysLeftInBin?: number | null;
 }) {
   return {
     id: t.id,
@@ -80,6 +87,10 @@ export function mapTask(t: {
     assigneeId: t.assigneeId ?? null,
     assigneeName: t.assignee?.name ?? null,
     createdByName: t.createdBy?.name ?? null,
+    isArchived: t.isArchived === true,
+    deletedAt: t.deletedAt ? new Date(t.deletedAt).toISOString() : null,
+    deletedByName: t.deletedBy?.name ?? null,
+    daysLeftInBin: t.daysLeftInBin ?? null,
   };
 }
 
@@ -99,25 +110,34 @@ export function getBearer(req: Request): string | null {
   return alt?.trim() || null;
 }
 
+function cachedMobileSessionUser(userId: string) {
+  return unstable_cache(
+    () =>
+      withDbRetry(() =>
+        db.user.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            isActive: true,
+            jobTitle: true,
+            avatarColor: true,
+            sessionVersion: true,
+          },
+        }),
+      ),
+    ["mobile-session-user", userId],
+    { revalidate: 45, tags: [CACHE_TAGS.users, userCacheTag(userId)] },
+  )();
+}
+
 export async function resolveMobileUser(req: Request): Promise<SessionUser | null> {
   const token = getBearer(req);
   const payload = await verifySession(token ?? undefined);
   if (!payload) return null;
-  const user = await withDbRetry(() =>
-    db.user.findUnique({
-      where: { id: payload.sub },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        jobTitle: true,
-        avatarColor: true,
-        sessionVersion: true,
-      },
-    }),
-  );
+  const user = await cachedMobileSessionUser(payload.sub);
   if (!user || !user.isActive || user.sessionVersion !== payload.ver) return null;
   return {
     id: user.id,
@@ -149,12 +169,12 @@ export async function issueMobileSession(userId: string) {
   }
   const token = await signSession({ sub: user.id, ver: user.sessionVersion });
   const expiresAt = new Date(Date.now() + 400 * 24 * 60 * 60 * 1000).toISOString();
-  await withDbRetry(() =>
+  void withDbRetry(() =>
     db.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     }),
-  );
+  ).catch((error) => console.error("[kelin-connect] lastLoginAt", error));
   return { token, user: mapUser(user), expiresAt };
 }
 
@@ -184,60 +204,46 @@ export async function findUserForKelinExchange(input: {
     ...new Set(input.employeeIds.map((e) => e.trim().toUpperCase()).filter(Boolean)),
   ];
 
-  let best: Awaited<ReturnType<typeof issueMobileSession>> | null = null;
-  let lastErr: unknown;
-
-  for (const email of emails) {
-    try {
-      const row = await withDbRetry(() =>
-        db.user.findFirst({
-          where: { email: { equals: email, mode: "insensitive" } },
-          select: { id: true, role: true, isActive: true },
-        }),
-      );
-      if (!row) {
-        lastErr = Object.assign(new Error("R&D access required. Ask your R&D Admin to add you."), {
-          status: 403,
-        });
-        continue;
-      }
-      if (!row.isActive) {
-        lastErr = Object.assign(new Error("This R&D account is deactivated."), { status: 403 });
-        continue;
-      }
-      const session = await issueMobileSession(row.id);
-      if (session.user.role === "ADMIN") return session;
-      best ??= session;
-    } catch (err) {
-      lastErr = err;
-    }
+  if (!emails.length && !employeeIds.length) {
+    throw Object.assign(new Error("R&D access required. Ask your R&D Admin to add you."), { status: 403 });
   }
 
-  for (const employeeId of employeeIds) {
-    try {
-      const row = await withDbRetry(() =>
-        db.user.findFirst({
-          where: { employeeId: { equals: employeeId, mode: "insensitive" } },
-          select: { id: true, role: true, isActive: true },
-        }),
-      );
-      if (!row?.isActive) {
-        lastErr = Object.assign(new Error("R&D access required. Ask your R&D Admin to add you."), {
-          status: 403,
-        });
-        continue;
-      }
-      const session = await issueMobileSession(row.id);
-      if (session.user.role === "ADMIN") return session;
-      best ??= session;
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-
-  if (best) return best;
-  throw (
-    lastErr ??
-    Object.assign(new Error("R&D access required. Ask your R&D Admin to add you."), { status: 403 })
+  const rows = await withDbRetry(() =>
+    db.user.findMany({
+      where: {
+        OR: [
+          ...emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
+          ...employeeIds.map((employeeId) => ({
+            employeeId: { equals: employeeId, mode: "insensitive" as const },
+          })),
+        ],
+      },
+      select: { ...userPublicSelect, sessionVersion: true },
+    }),
   );
+
+  const active = rows.filter((row) => row.isActive);
+  const chosen = chooseKelinExchangeUser(active, { emails, employeeIds });
+  if (!chosen) {
+    const deactivated = rows.some((row) => !row.isActive);
+    throw Object.assign(
+      new Error(
+        deactivated
+          ? "This R&D account is deactivated."
+          : active.length > 1
+            ? "R&D login matched more than one account. Ask your R&D Admin to check your email and employee ID."
+            : "R&D access required. Ask your R&D Admin to add you.",
+      ),
+      { status: 403 },
+    );
+  }
+  const token = await signSession({ sub: chosen.id, ver: chosen.sessionVersion });
+  const expiresAt = new Date(Date.now() + 400 * 24 * 60 * 60 * 1000).toISOString();
+  void withDbRetry(() =>
+    db.user.update({
+      where: { id: chosen.id },
+      data: { lastLoginAt: new Date() },
+    }),
+  ).catch((error) => console.error("[kelin-connect] lastLoginAt", error));
+  return { token, user: mapUser(chosen), expiresAt };
 }

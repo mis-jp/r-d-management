@@ -17,7 +17,7 @@ import { Avatar, Badge, StatCard } from "@/components/ui/misc";
 import { LocalTime } from "@/components/shared/local-time";
 import { QueryToast } from "@/components/shared/query-toast";
 import { RangeSelect } from "@/components/shared/url-controls";
-import { DonutChart } from "@/components/charts/charts";
+import { DonutChart } from "@/components/charts/charts-lazy";
 import { AccountControls, EditUserForm } from "@/components/employees/user-forms";
 import { TaskTable } from "@/components/tasks/task-table";
 
@@ -28,7 +28,7 @@ const loadEmployeeTasks = cachedQuery(
     Promise.all([
       withDbRetry(() =>
         db.task.findMany({
-          where: { assigneeId: userId, isArchived: false, status: { notIn: CLOSED_STATUSES } },
+          where: { assigneeId: userId, isArchived: false, deletedAt: null, status: { notIn: CLOSED_STATUSES } },
           orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }],
           take: 50,
           select: taskListSelect,
@@ -36,7 +36,7 @@ const loadEmployeeTasks = cachedQuery(
       ),
       withDbRetry(() =>
         db.task.findMany({
-          where: { assigneeId: userId, isArchived: false, status: "COMPLETED" },
+          where: { assigneeId: userId, isArchived: false, deletedAt: null, status: "COMPLETED" },
           orderBy: { completedAt: "desc" },
           take: 5,
           select: taskListSelect,
@@ -44,7 +44,7 @@ const loadEmployeeTasks = cachedQuery(
       ),
     ]),
   ["employee-detail-tasks"],
-  { revalidate: 30, tags: [CACHE_TAGS.tasks] },
+  { revalidate: 60, tags: [CACHE_TAGS.tasks] },
   ([active, completed]) => [active.map(hydrateTaskListItem), completed.map(hydrateTaskListItem)] as [typeof active, typeof completed],
 );
 

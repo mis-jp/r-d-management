@@ -21,13 +21,13 @@ export function BrandLogo({ className, mark = false, priority = false, glow = tr
     ? {
         width: 256,
         height: 214,
-        className: cn("h-10 w-auto object-contain", glow && "brand-logo-glow", className),
+        className: cn("h-8 w-auto object-contain", glow && "brand-logo-glow", className),
       }
     : {
         // Intrinsic pixel size of the transparent banner asset (keeps CSS aspect-ratio honest).
         width: 1002,
         height: 838,
-        className: cn("h-auto w-40 max-w-full object-contain object-left", glow && "brand-logo-glow", className),
+        className: cn("h-auto w-28 max-w-full object-contain object-left", glow && "brand-logo-glow", className),
       };
 
   return (

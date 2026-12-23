@@ -120,7 +120,9 @@ export function AttachmentsPanel({
           >
             <input type="hidden" name="taskId" value={taskId} />
             <p className="text-xs text-slate-500">
-              Add more files (max {ATTACHMENT_MAX_BYTES / 1024 / 1024} MB each). Photos are saved as AVIF.
+              {isAdmin
+                ? `Attach files for the assigned employee (max ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB each). Photos are saved as AVIF.`
+                : `Upload photos or files of your progress (max ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB each). Admins can open them here.`}
             </p>
             <MultiFileInput
               name="attachments"

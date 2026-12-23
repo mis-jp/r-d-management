@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ClipboardList, Plus, SearchX } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/session";
 import { parseTaskFilters } from "@/lib/validations/task";
-import { listTags, listTasks } from "@/server/repositories/task-repository";
+import { listFilterTags, listTasks } from "@/server/repositories/task-repository";
 import { listAssignableEmployees } from "@/server/repositories/user-repository";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -27,13 +27,13 @@ export default async function AllTasksPage({
 
   const [result, tags, employees] = await Promise.all([
     listTasks(user, "all", filters),
-    listTags(),
+    listFilterTags(),
     listAssignableEmployees(),
   ]);
 
   return (
     <>
-      <QueryToast messages={{ deleted: "Task deleted." }} />
+      <QueryToast messages={{ deleted: "Task moved to the recycle bin. Restore it within 30 days from Bin." }} />
       <PageHeader
         title="All Tasks"
         description={`${result.total} task${result.total === 1 ? "" : "s"} in the department${hasFilters ? " match your filters" : ""}.`}
@@ -49,6 +49,7 @@ export default async function AllTasksPage({
         <TaskFilters tags={tags} assignees={employees} showArchived showCreatedRange />
         <TaskTable
           tasks={result.items}
+          showAdminActions
           empty={
             <EmptyState
               icon={hasFilters ? <SearchX /> : <ClipboardList />}

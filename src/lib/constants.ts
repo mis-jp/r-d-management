@@ -28,6 +28,9 @@ export const EMPLOYEE_STATUSES: TaskStatus[] = [
 ];
 
 export const CLOSED_STATUSES: TaskStatus[] = ["COMPLETED", "CANCELLED"];
+
+/** Recycle-bin retention. After this many days a binned task is permanently deleted. */
+export const BIN_RETENTION_DAYS = 30;
 export const ACTIVE_STATUSES: TaskStatus[] = ["NOT_STARTED", "IN_PROGRESS", "IN_REVIEW", "ON_HOLD"];
 
 export const PRIORITIES: Priority[] = ["LOW", "NORMAL", "HIGH", "URGENT"];

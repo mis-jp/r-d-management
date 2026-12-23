@@ -79,6 +79,29 @@ export const listUsers = cachedQuery(
   (rows) => rows.map(hydratePublicUser),
 );
 
+/** Slim active roster for the KelinConnect home payload. */
+export const listMobileHomeUsers = cachedQuery(
+  () =>
+    withDbRetry(() =>
+      db.user.findMany({
+        where: { isActive: true },
+        orderBy: { name: "asc" },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          employeeId: true,
+          role: true,
+          isActive: true,
+          jobTitle: true,
+          department: true,
+        },
+      }),
+    ),
+  ["users-mobile-home"],
+  { revalidate: 60, tags: [CACHE_TAGS.users] },
+);
+
 export const listMentionableUsers = cachedQuery(
   () =>
     withDbRetry(() =>

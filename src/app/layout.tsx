@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
-import { Fraunces, Manrope } from "next/font/google";
+import { Manrope } from "next/font/google";
 import { ThemeToaster } from "@/components/theme/theme-toaster";
 import { THEME_INIT_SCRIPT } from "@/components/theme/theme-script";
 import "./globals.css";
@@ -11,11 +11,7 @@ const sans = Manrope({
   display: "swap",
 });
 
-const display = Fraunces({
-  subsets: ["latin"],
-  variable: "--font-login-display",
-  display: "swap",
-});
+export const preferredRegion = "sin1";
 
 export const metadata: Metadata = {
   title: { default: "R&D Management", template: "%s · R&D Management" },
@@ -25,7 +21,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${display.variable}`}>
+    <html lang="en" suppressHydrationWarning className={sans.variable}>
       <body className="font-sans">
         {/* beforeInteractive injects into <head> and runs before hydration to avoid a theme flash. */}
         <Script id="theme-init" strategy="beforeInteractive">

@@ -7,8 +7,8 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     staleTimes: {
-      dynamic: 30,
-      static: 180,
+      dynamic: 180,
+      static: 300,
     },
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
     serverActions: {

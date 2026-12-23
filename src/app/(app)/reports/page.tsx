@@ -9,7 +9,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState, PageHeader, StatCard } from "@/components/ui/misc";
 import { RangeSelect } from "@/components/shared/url-controls";
 import { Button } from "@/components/ui/button";
-import { DonutChart, HorizontalBars, TrendChart } from "@/components/charts/charts";
+import { DonutChart, HorizontalBars, TrendChart } from "@/components/charts/charts-lazy";
 
 export const metadata: Metadata = { title: "Reports & Analytics" };
 

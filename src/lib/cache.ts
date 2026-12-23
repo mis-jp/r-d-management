@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache, updateTag } from "next/cache";
+import { revalidateTag, unstable_cache, updateTag } from "next/cache";
 
 export const CACHE_TAGS = {
   tasks: "tasks",
@@ -42,6 +42,13 @@ export function invalidateTasks() {
   updateTag(CACHE_TAGS.tasks);
   updateTag(CACHE_TAGS.activity);
   updateTag(CACHE_TAGS.notifications);
+}
+
+/** Route handlers cannot call updateTag; expire the task cache immediately instead. */
+export function revalidateTasks() {
+  revalidateTag(CACHE_TAGS.tasks, { expire: 0 });
+  revalidateTag(CACHE_TAGS.activity, { expire: 0 });
+  revalidateTag(CACHE_TAGS.notifications, { expire: 0 });
 }
 
 export function invalidateUsers(userId?: string) {

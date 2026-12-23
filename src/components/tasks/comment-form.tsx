@@ -2,19 +2,26 @@
 
 import { useRef, useState } from "react";
 import { Send } from "lucide-react";
+import { ATTACHMENT_ACCEPT, ATTACHMENT_MAX_BYTES } from "@/lib/constants";
 import { addCommentAction } from "@/server/actions/task-actions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/form-controls";
 import { cn } from "@/lib/utils";
 import { fieldError, useActionToast } from "@/components/shared/use-action-toast";
 import { useFormAction } from "@/components/shared/use-form-action";
+import { MultiFileInput } from "./multi-file-input";
 
 export function CommentForm({ taskId }: { taskId: string }) {
   const { state, onSubmit, pending } = useFormAction(addCommentAction);
   const [kind, setKind] = useState<"COMMENT" | "PROGRESS_UPDATE">("COMMENT");
   const [body, setBody] = useState("");
+  const [fileCount, setFileCount] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
-  useActionToast(state, () => setBody(""));
+  useActionToast(state, () => {
+    setBody("");
+    setFileCount(0);
+    formRef.current?.reset();
+  });
   const error = fieldError(state, "body");
 
   return (
@@ -63,9 +70,22 @@ export function CommentForm({ taskId }: { taskId: string }) {
           {error[0]}
         </p>
       )}
+      {kind === "PROGRESS_UPDATE" && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-slate-500">
+            Attach photos or files of the work (max {ATTACHMENT_MAX_BYTES / 1024 / 1024} MB each). Admins can open them on this task.
+          </p>
+          <MultiFileInput
+            name="attachments"
+            accept={ATTACHMENT_ACCEPT}
+            maxBytes={ATTACHMENT_MAX_BYTES}
+            onFilesChange={(files) => setFileCount(files.length)}
+          />
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <p className="text-xs text-slate-400">Ctrl/⌘ + Enter to post</p>
-        <Button type="submit" size="sm" loading={pending} disabled={!body.trim()}>
+        <Button type="submit" size="sm" loading={pending} disabled={!body.trim() && fileCount === 0}>
           <Send /> Post
         </Button>
       </div>

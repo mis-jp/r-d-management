@@ -22,7 +22,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
 
   let body: Buffer;
   try {
-    body = await readUpload(attachment.storageKey);
+    body = await readUpload(attachment.storageKey, attachment.data);
   } catch {
     return NextResponse.json({ error: "File is missing from storage" }, { status: 404 });
   }

@@ -39,7 +39,7 @@ Copy `.env.example` to `.env` and fill in the values. Never commit `.env`.
 | --- | --- |
 | `DATABASE_URL` | Neon/Postgres URL (prefer `*-pooler.*` with `pgbouncer=true&connection_limit=3`) |
 | `SESSION_SECRET` | Random string, at least 32 characters, used to sign session cookies |
-| `UPLOAD_DIR` | Where attachments are stored on disk (default `storage/uploads`) |
+| `UPLOAD_DIR` | Optional local disk cache for attachments (default `storage/uploads`). Production stores file bytes in Postgres. |
 | `LOGIN_RATE_LIMIT` | Optional. Defaults on in production; set `0` to disable locally |
 
 Generate a secret with:

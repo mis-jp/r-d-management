@@ -4,16 +4,18 @@ import type { TaskListItem } from "@/server/repositories/task-repository";
 import { isOpenTask } from "@/lib/permissions";
 import { Avatar, ProgressBar } from "@/components/ui/misc";
 import { DueDate, OpenBadge, PriorityBadge, StatusBadge, TagChip } from "./badges";
+import { TaskListActions } from "./task-list-actions";
 import { cn } from "@/lib/utils";
 
 type Props = {
   tasks: TaskListItem[];
   showAssignee?: boolean;
+  showAdminActions?: boolean;
   empty?: React.ReactNode;
 };
 
 /** Compact table on desktop; stacked cards on small screens. */
-export function TaskTable({ tasks, showAssignee = true, empty }: Props) {
+export function TaskTable({ tasks, showAssignee = true, showAdminActions = false, empty }: Props) {
   if (!tasks.length) return <>{empty}</>;
   return (
     <>
@@ -27,6 +29,7 @@ export function TaskTable({ tasks, showAssignee = true, empty }: Props) {
               {showAssignee && <th scope="col" className="px-3 py-2.5">Assignee</th>}
               <th scope="col" className="px-3 py-2.5">Due</th>
               <th scope="col" className="w-36 px-4 py-2.5">Progress</th>
+              {showAdminActions && <th scope="col" className="px-3 py-2.5">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -74,6 +77,11 @@ export function TaskTable({ tasks, showAssignee = true, empty }: Props) {
                     <span className="w-9 text-right text-xs tabular-nums text-slate-600">{t.progress}%</span>
                   </div>
                 </td>
+                {showAdminActions && (
+                  <td className="px-3 py-3">
+                    <TaskListActions taskId={t.id} taskKey={t.taskKey} title={t.title} isArchived={t.isArchived} />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -106,6 +114,11 @@ export function TaskTable({ tasks, showAssignee = true, empty }: Props) {
               <ProgressBar value={t.progress} label={`${t.taskKey} progress`} />
               <span className="text-xs tabular-nums text-slate-600">{t.progress}%</span>
             </div>
+            {showAdminActions && (
+              <div className="mt-3">
+                <TaskListActions taskId={t.id} taskKey={t.taskKey} title={t.title} isArchived={t.isArchived} />
+              </div>
+            )}
           </li>
         ))}
       </ul>

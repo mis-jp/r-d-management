@@ -8,6 +8,7 @@ import {
   Hand,
   History,
   LayoutDashboard,
+  Trash2,
   ListTodo,
   Settings,
   Users,
@@ -37,6 +38,7 @@ export const ADMIN_WORKSPACE_NAV: NavItem[] = [
   { href: "/board", label: "Task Board", icon: Columns3 },
   { href: "/open-tasks", label: "Open Tasks", icon: Hand },
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
+  { href: "/bin", label: "Bin", icon: Trash2 },
   { href: "/notifications", label: "Notifications", icon: Bell },
 ];
 
@@ -64,6 +66,7 @@ export function managementNavFor(role: Role): NavItem[] {
 const EXTRA_TITLES: Record<string, string> = {
   "/profile": "My Profile",
   "/tasks/new": "New Task",
+  "/bin": "Recycle Bin",
   "/employees/new": "Add User",
 };
 

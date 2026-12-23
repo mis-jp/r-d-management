@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { TaskListItem } from "@/server/repositories/task-repository";
+import type { TaskDashboardItem } from "@/server/repositories/task-repository";
 import { isOpenTask } from "@/lib/permissions";
 import { Avatar } from "@/components/ui/misc";
 import { DueDate, OpenBadge, StatusBadge } from "@/components/tasks/badges";
@@ -9,7 +9,7 @@ export function CompactTaskList({
   empty,
   showAssignee = true,
 }: {
-  tasks: TaskListItem[];
+  tasks: TaskDashboardItem[];
   empty: string;
   showAssignee?: boolean;
 }) {

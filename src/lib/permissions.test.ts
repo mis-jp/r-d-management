@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canClaim, canDeleteTask, canUpdateWork, canViewTask, isOpenTask } from "./permissions";
+import { canArchiveTask, canClaim, canComment, canDeleteTask, canRestoreTask, canUpdateWork, canViewTask, canViewTaskDiscussion, isOpenTask } from "./permissions";
 
 const admin = { id: "a", role: "ADMIN" as const };
 const emp = { id: "e1", role: "EMPLOYEE" as const };
@@ -36,12 +36,35 @@ describe("permissions", () => {
     expect(canUpdateWork(admin, open)).toBe(true);
   });
 
-  it("only the admin who created a task can delete it", () => {
+  it("comments stay between admins and the assigned employee", () => {
+    expect(canViewTaskDiscussion(admin, mine)).toBe(true);
+    expect(canViewTaskDiscussion(emp, mine)).toBe(true);
+    expect(canViewTaskDiscussion(other, mine)).toBe(false);
+    expect(canViewTaskDiscussion(other, open)).toBe(false);
+    expect(canViewTaskDiscussion(emp, open)).toBe(false);
+    expect(canComment(emp, mine)).toBe(true);
+    expect(canComment(other, mine)).toBe(false);
+    expect(canComment(emp, open)).toBe(false);
+  });
+
+  it("any admin can archive, move to bin, or restore; employees cannot", () => {
     const otherAdmin = { id: "a2", role: "ADMIN" as const };
+    expect(canArchiveTask(admin)).toBe(true);
+    expect(canArchiveTask(otherAdmin)).toBe(true);
     expect(canDeleteTask(admin, { createdById: "a" })).toBe(true);
-    expect(canDeleteTask(otherAdmin, { createdById: "a" })).toBe(false);
-    // An employee never deletes, even if the data somehow lists them as the creator.
+    expect(canDeleteTask(otherAdmin, { createdById: "a" })).toBe(true);
+    expect(canRestoreTask(admin)).toBe(true);
+    expect(canArchiveTask(emp)).toBe(false);
     expect(canDeleteTask(emp, { createdById: "e1" })).toBe(false);
+    expect(canRestoreTask(emp)).toBe(false);
+  });
+
+  it("binned tasks are hidden from every viewer", () => {
+    const binned = { ...mine, deletedAt: new Date() };
+    expect(canViewTask(admin, binned)).toBe(false);
+    expect(canViewTask(emp, binned)).toBe(false);
+    expect(canUpdateWork(admin, binned)).toBe(false);
+    expect(isOpenTask({ ...open, deletedAt: new Date() })).toBe(false);
   });
 
   it("only employees can claim, and only OPEN tasks", () => {

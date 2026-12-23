@@ -9,7 +9,7 @@ import { STATUS_LABELS, TASK_STATUSES } from "@/lib/constants";
 import { canDropOnStatus, canEditOnBoard, canEditProgress } from "@/lib/board-rules";
 import { resolveWorkState } from "@/lib/task-rules";
 import type { SessionUser } from "@/lib/auth/session";
-import type { TaskListItem } from "@/server/repositories/task-repository";
+import type { TaskBoardItem } from "@/server/repositories/task-repository";
 import { updateWorkAction } from "@/server/actions/task-actions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { DueDate, OpenBadge, PriorityBadge, TagChip } from "./badges";
 import { StatusMenu } from "./status-menu";
 
 type Props = {
-  tasks: TaskListItem[];
+  tasks: TaskBoardItem[];
   viewer: SessionUser;
   groupBy?: "status" | "priority";
   hideCancelled?: boolean;
@@ -32,7 +32,7 @@ type OptimisticMove = WorkChange & { id: string };
 const PRIORITY_COLUMNS = ["URGENT", "HIGH", "NORMAL", "LOW"] as const;
 
 /** Applies a status/progress change locally with the same rules the server uses, so the card moves instantly. */
-function applyMove(tasks: TaskListItem[], move: OptimisticMove): TaskListItem[] {
+function applyMove(tasks: TaskBoardItem[], move: OptimisticMove): TaskBoardItem[] {
   return tasks.map((task) => {
     if (task.id !== move.id) return task;
     const next = resolveWorkState(
@@ -53,7 +53,7 @@ export function TaskBoard({ tasks, viewer, groupBy = "status", hideCancelled = t
   const [, startTransition] = useTransition();
   const [dragId, setDragId] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<TaskListItem | null>(null);
+  const [confirming, setConfirming] = useState<TaskBoardItem | null>(null);
 
   const byStatus = groupBy === "status";
   const dragging = dragId ? (items.find((task) => task.id === dragId) ?? null) : null;
@@ -70,7 +70,7 @@ export function TaskBoard({ tasks, viewer, groupBy = "status", hideCancelled = t
         items: items.filter((t) => t.priority === p),
       }));
 
-  function commit(task: TaskListItem, change: WorkChange) {
+  function commit(task: TaskBoardItem, change: WorkChange) {
     const next = resolveWorkState(
       { status: task.status, progress: task.progress, completedAt: task.completedAt },
       change,
@@ -205,7 +205,7 @@ export function TaskBoard({ tasks, viewer, groupBy = "status", hideCancelled = t
 }
 
 type CardProps = {
-  task: TaskListItem;
+  task: TaskBoardItem;
   viewer: SessionUser;
   canDrag: boolean;
   isDragging: boolean;
@@ -307,7 +307,7 @@ function BoardCard({ task, viewer, canDrag, isDragging, onDragStart, onDragEnd, 
 }
 
 type CardProgressProps = {
-  task: TaskListItem;
+  task: TaskBoardItem;
   editable: boolean;
   onGrab: () => void;
   onCommit: (progress: number) => void;

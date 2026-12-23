@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import type { NotificationType, Role } from "@prisma/client";
+import { useState } from "react";
+import type { Role } from "@prisma/client";
 import {
-  Bell,
-  CheckCheck,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -15,14 +13,9 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ROLE_LABELS } from "@/lib/constants";
 import { logoutAction } from "@/server/actions/auth-actions";
-import {
-  markAllNotificationsReadAction,
-  markNotificationReadAction,
-} from "@/server/actions/notification-actions";
 import { BrandLogo } from "@/components/brand/logo";
 import { Avatar } from "@/components/ui/misc";
 import {
@@ -33,30 +26,20 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { LocalTime } from "@/components/shared/local-time";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { GlobalSearch } from "./global-search";
 import { managementNavFor, titleForPath, workspaceNavFor, type NavItem } from "./nav-items";
 
 export type ShellUser = { id: string; name: string; email: string; role: Role; avatarColor: string | null; jobTitle: string | null };
-export type ShellNotification = {
-  id: string;
-  type: NotificationType;
-  message: string;
-  isRead: boolean;
-  createdAt: string;
-  taskKey: string | null;
-};
 
 type Props = {
   user: ShellUser;
-  unread: number;
-  notifications: ShellNotification[];
+  notificationSlot: React.ReactNode;
   initialCollapsed: boolean;
   children: React.ReactNode;
 };
 
-export function AppShell({ user, unread, notifications, initialCollapsed, children }: Props) {
+export function AppShell({ user, notificationSlot, initialCollapsed, children }: Props) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -141,7 +124,7 @@ export function AppShell({ user, unread, notifications, initialCollapsed, childr
           </nav>
           <GlobalSearch role={user.role} />
           <ThemeToggle />
-          <NotificationMenu unread={unread} notifications={notifications} />
+          {notificationSlot}
           <UserMenu user={user} />
         </header>
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
@@ -168,13 +151,13 @@ function SidebarContent({
       <div
         className={cn(
           "flex shrink-0 items-center justify-center border-b border-slate-200/80",
-          collapsed ? "h-16 px-3" : "px-8 py-5 pr-12 lg:pr-8",
+          collapsed ? "h-14 px-2" : "px-4 py-3 pr-12 lg:pr-4",
         )}
       >
         {collapsed ? (
-          <BrandLogo mark className="h-auto w-12" />
+          <BrandLogo mark className="h-8 w-auto" />
         ) : (
-          <BrandLogo className="h-auto w-full max-w-[10.5rem] object-contain" />
+          <BrandLogo className="h-[4.25rem] w-auto max-w-[6.75rem] object-contain" />
         )}
       </div>
       <nav className="flex-1 overflow-y-auto px-3 py-4 scrollbar-thin">
@@ -257,81 +240,6 @@ function NavSection({
         })}
       </ul>
     </div>
-  );
-}
-
-function NotificationMenu({ unread, notifications }: { unread: number; notifications: ShellNotification[] }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-
-  function open(n: ShellNotification) {
-    startTransition(async () => {
-      if (!n.isRead) await markNotificationReadAction(n.id);
-      router.push(n.taskKey ? `/tasks/${n.taskKey}` : "/notifications");
-    });
-  }
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        className="relative rounded-lg p-2 text-slate-600 hover:bg-slate-100"
-        aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
-      >
-        <Bell className="size-5" />
-        {unread > 0 && (
-          <span className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold leading-4 text-white">
-            {unread > 99 ? "99+" : unread}
-          </span>
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-80 p-0">
-        <div className="flex items-center justify-between border-b px-3 py-2">
-          <p className="text-sm font-semibold">Notifications</p>
-          {unread > 0 && (
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() =>
-                startTransition(async () => {
-                  const res = await markAllNotificationsReadAction();
-                  if (res.ok) toast.success("All caught up.");
-                })
-              }
-              className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline"
-            >
-              <CheckCheck className="size-3.5" /> Mark all read
-            </button>
-          )}
-        </div>
-        <div className="max-h-96 overflow-y-auto p-1">
-          {notifications.length === 0 ? (
-            <p className="px-3 py-8 text-center text-sm text-slate-500">You&apos;re all caught up.</p>
-          ) : (
-            notifications.map((n) => (
-              <DropdownMenuItem key={n.id} onSelect={() => open(n)} className="items-start py-2">
-                <span
-                  className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.isRead ? "bg-transparent" : "bg-brand-500")}
-                  aria-label={n.isRead ? undefined : "Unread"}
-                />
-                <span className="min-w-0">
-                  <span className={cn("block text-sm leading-snug", n.isRead ? "text-slate-600" : "font-medium text-slate-900")}>
-                    {n.message}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-slate-400">
-                    <LocalTime value={n.createdAt} relative />
-                  </span>
-                </span>
-              </DropdownMenuItem>
-            ))
-          )}
-        </div>
-        <div className="border-t p-1">
-          <DropdownMenuItem onSelect={() => router.push("/notifications")} className="justify-center text-brand-600">
-            View all notifications
-          </DropdownMenuItem>
-        </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

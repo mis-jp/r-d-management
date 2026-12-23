@@ -19,11 +19,22 @@ import {
 } from "@/lib/metrics";
 import {
   dueSoonWhere,
-  hydrateTaskListItem,
   openTaskWhere,
   overdueWhere,
-  taskListSelect,
+  taskDashboardSelect,
+  type TaskDashboardItem,
 } from "@/server/repositories/task-repository";
+
+function hydrateDashboardTask(t: TaskDashboardItem): TaskDashboardItem {
+  return {
+    ...t,
+    dueDate: toNullableDate(t.dueDate),
+    startDate: toNullableDate(t.startDate),
+    completedAt: toNullableDate(t.completedAt),
+    createdAt: toDate(t.createdAt),
+    updatedAt: toDate(t.updatedAt),
+  };
+}
 
 const metricSelect = {
   status: true,
@@ -52,7 +63,7 @@ export const loadMetricTasks = cachedQuery(
   (assigneeId?: string): Promise<MetricTask[]> =>
     withDbRetry(() =>
       db.task.findMany({
-        where: assigneeId ? { assigneeId, isArchived: false } : { isArchived: false },
+        where: assigneeId ? { assigneeId, isArchived: false, deletedAt: null } : { isArchived: false, deletedAt: null },
         select: metricSelect,
       }),
     ),
@@ -90,10 +101,10 @@ const loadAdminDashboardLists = cachedQuery(
     Promise.all([
       withDbRetry(() =>
         db.task.findMany({
-          where: { isArchived: false },
+          where: { isArchived: false, deletedAt: null },
           orderBy: { updatedAt: "desc" },
           take: 6,
-          select: taskListSelect,
+          select: taskDashboardSelect,
         }),
       ),
       withDbRetry(() =>
@@ -106,20 +117,20 @@ const loadAdminDashboardLists = cachedQuery(
       ),
       withDbRetry(() =>
         db.task.findMany({
-          where: { isArchived: false, status: "IN_REVIEW" },
+          where: { isArchived: false, deletedAt: null, status: "IN_REVIEW" },
           orderBy: { updatedAt: "asc" },
           take: 5,
-          select: taskListSelect,
+          select: taskDashboardSelect,
         }),
       ),
     ]),
   ["admin-dashboard-lists"],
-  { revalidate: 30, tags: [CACHE_TAGS.tasks, CACHE_TAGS.activity] },
+  { revalidate: 60, tags: [CACHE_TAGS.tasks, CACHE_TAGS.activity] },
   ([recentTasks, recentActivity, awaitingReview]) =>
     [
-      recentTasks.map(hydrateTaskListItem),
+      recentTasks.map(hydrateDashboardTask),
       recentActivity.map((a) => ({ ...a, createdAt: toDate(a.createdAt) })),
-      awaitingReview.map(hydrateTaskListItem),
+      awaitingReview.map(hydrateDashboardTask),
     ] as [typeof recentTasks, typeof recentActivity, typeof awaitingReview],
 );
 
@@ -164,7 +175,7 @@ const loadEmployeeDashboardLists = cachedQuery(
           where: { ...dueSoonWhere(7, now), assigneeId: userId },
           orderBy: [{ dueDate: "asc" }, { priority: "desc" }],
           take: 6,
-          select: taskListSelect,
+          select: taskDashboardSelect,
         }),
       ),
       withDbRetry(() =>
@@ -172,12 +183,12 @@ const loadEmployeeDashboardLists = cachedQuery(
           where: { ...overdueWhere(now), assigneeId: userId },
           orderBy: { dueDate: "asc" },
           take: 6,
-          select: taskListSelect,
+          select: taskDashboardSelect,
         }),
       ),
       withDbRetry(() =>
         db.activityLog.findMany({
-          where: { task: { assigneeId: userId, isArchived: false } },
+          where: { task: { assigneeId: userId, isArchived: false, deletedAt: null } },
           orderBy: { createdAt: "desc" },
           take: 8,
           select: recentActivitySelect,
@@ -187,11 +198,11 @@ const loadEmployeeDashboardLists = cachedQuery(
     ]);
   },
   ["employee-dashboard-lists"],
-  { revalidate: 30, tags: [CACHE_TAGS.tasks, CACHE_TAGS.activity] },
+  { revalidate: 60, tags: [CACHE_TAGS.tasks, CACHE_TAGS.activity] },
   ([dueSoon, overdueTasks, recentActivity, openCount]) =>
     [
-      dueSoon.map(hydrateTaskListItem),
-      overdueTasks.map(hydrateTaskListItem),
+      dueSoon.map(hydrateDashboardTask),
+      overdueTasks.map(hydrateDashboardTask),
       recentActivity.map((a) => ({ ...a, createdAt: toDate(a.createdAt) })),
       openCount,
     ] as [typeof dueSoon, typeof overdueTasks, typeof recentActivity, typeof openCount],
@@ -255,6 +266,69 @@ export async function getReports(range: DateRange) {
     currentOverdue: tasks.filter((t) => isOverdue(t)).length,
     byEmployee: workload,
     hasData: tasks.length > 0,
+  };
+}
+
+/** Fast counts for the KelinConnect home screen. Avoids website dashboard activity/history work. */
+export async function getMobileMetrics(user: { id: string; role: "ADMIN" | "EMPLOYEE" }) {
+  const now = new Date();
+  const live = { deletedAt: null, isArchived: false } as const;
+  const where = user.role === "ADMIN" ? live : { ...live, assigneeId: user.id };
+  const [tasks, employees] = await Promise.all([
+    withDbRetry(() =>
+      db.task.findMany({
+        where,
+        select: { status: true, assigneeId: true, dueDate: true, completedAt: true },
+      }),
+    ),
+    user.role === "ADMIN"
+      ? withDbRetry(() =>
+          db.user.findMany({
+            where: { role: "EMPLOYEE", isActive: true },
+            orderBy: { name: "asc" },
+            select: { id: true, name: true },
+          }),
+        )
+      : Promise.resolve([] as { id: string; name: string }[]),
+  ]);
+
+  const hydrated = tasks.map((t) => ({
+    ...t,
+    dueDate: toNullableDate(t.dueDate),
+    completedAt: toNullableDate(t.completedAt),
+    progress: 0,
+    priority: "NORMAL" as const,
+    createdAt: now,
+    claimedAt: null,
+    estimatedMinutes: null,
+  }));
+
+  const open = hydrated.filter((t) => t.assigneeId === null && t.status === "NOT_STARTED").length;
+  const byUser =
+    user.role === "ADMIN"
+      ? employees.map((employee) => {
+          const mine = hydrated.filter((t) => t.assigneeId === employee.id);
+          return {
+            userId: employee.id,
+            name: employee.name,
+            active: mine.filter(isActive).length,
+            overdue: mine.filter((t) => isOverdue(t, now)).length,
+            completed: mine.filter((t) => t.status === "COMPLETED").length,
+          };
+        })
+      : [];
+
+  return {
+    totals: {
+      total: hydrated.length,
+      completed: hydrated.filter((t) => t.status === "COMPLETED").length,
+      inProgress: hydrated.filter((t) => t.status === "IN_PROGRESS").length,
+      inReview: hydrated.filter((t) => t.status === "IN_REVIEW").length,
+      notStarted: hydrated.filter((t) => t.status === "NOT_STARTED").length,
+      openUnassigned: open,
+      overdue: hydrated.filter((t) => isOverdue(t, now)).length,
+    },
+    byUser,
   };
 }
 

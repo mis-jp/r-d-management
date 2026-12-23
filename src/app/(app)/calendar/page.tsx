@@ -21,14 +21,14 @@ import {
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { cn, firstParam } from "@/lib/utils";
-import { tasksDueBetween, type TaskListItem } from "@/server/repositories/task-repository";
+import { tasksDueBetween, type TaskCalendarItem } from "@/server/repositories/task-repository";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
 import { ParamToggle } from "@/components/tasks/view-toggle";
 
 export const metadata: Metadata = { title: "Calendar" };
 
-const statusDot: Record<TaskListItem["status"], string> = {
+const statusDot: Record<TaskCalendarItem["status"], string> = {
   NOT_STARTED: "border-l-slate-400",
   IN_PROGRESS: "border-l-blue-500",
   IN_REVIEW: "border-l-purple-500",

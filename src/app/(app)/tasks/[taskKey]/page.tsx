@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MessageSquare, TrendingUp } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { canClaim, canComment, canDeleteTask, canUpdateWork, isOpenTask } from "@/lib/permissions";
+import { canClaim, canComment, canDeleteTask, canUpdateWork, canViewTaskDiscussion, isOpenTask } from "@/lib/permissions";
 import { cn, formatDate, formatMinutes } from "@/lib/utils";
 import { getTaskForViewer } from "@/server/services/task-service";
 import { listAssignableEmployees } from "@/server/repositories/user-repository";
@@ -36,6 +36,7 @@ export default async function TaskDetailPage({ params }: Params) {
 
   const open = isOpenTask(task);
   const mayUpdate = canUpdateWork(user, task) && !task.isArchived;
+  const mayDiscuss = canViewTaskDiscussion(user, task) && !task.isArchived;
 
   return (
     <>
@@ -87,48 +88,65 @@ export default async function TaskDetailPage({ params }: Params) {
           </Card>
 
           <Card>
-            <CardHeader title={`Comments & updates (${task.comments.length})`} />
+            <CardHeader
+              title={mayDiscuss ? `Comments & updates (${task.comments.length})` : "Comments & updates"}
+              description={
+                mayDiscuss
+                  ? "Only admins and the assigned employee can see this conversation."
+                  : "Comments stay private to the assigned employee and admins."
+              }
+            />
             <CardBody className="space-y-5">
-              {task.comments.length === 0 ? (
-                <p className="text-sm text-slate-500">No comments yet.{canComment(user, task) ? " Start the discussion below." : ""}</p>
+              {mayDiscuss ? (
+                <>
+                  {task.comments.length === 0 ? (
+                    <p className="text-sm text-slate-500">No comments yet.{canComment(user, task) ? " Start the discussion below." : ""}</p>
+                  ) : (
+                    <ol className="space-y-4">
+                      {task.comments.map((c) => (
+                        <li key={c.id} className="flex gap-3">
+                          <Avatar name={c.author.name} color={c.author.avatarColor} size="md" />
+                          <div
+                            className={cn(
+                              "min-w-0 flex-1 rounded-lg border px-3 py-2",
+                              c.kind === "PROGRESS_UPDATE" ? "border-blue-200 bg-blue-50/50" : "bg-surface",
+                            )}
+                          >
+                            <div className="flex flex-wrap items-center gap-x-2 text-xs">
+                              <span className="font-semibold text-slate-900">{c.author.name}</span>
+                              {c.author.role === "ADMIN" && <span className="text-slate-500">Admin</span>}
+                              {c.kind === "PROGRESS_UPDATE" ? (
+                                <span className="inline-flex items-center gap-1 font-medium text-blue-700">
+                                  <TrendingUp className="size-3" aria-hidden /> Progress update
+                                </span>
+                              ) : (
+                                <MessageSquare className="size-3 text-slate-400" aria-hidden />
+                              )}
+                              <span className="text-slate-400">
+                                <LocalTime value={c.createdAt} />
+                              </span>
+                            </div>
+                            <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">{c.body}</p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {canComment(user, task) && !task.isArchived ? (
+                    <div className="border-t pt-4">
+                      <CommentForm taskId={task.id} />
+                    </div>
+                  ) : (
+                    open &&
+                    !isAdmin && <p className="border-t pt-4 text-xs text-slate-500">Claim this task to join the discussion.</p>
+                  )}
+                </>
               ) : (
-                <ol className="space-y-4">
-                  {task.comments.map((c) => (
-                    <li key={c.id} className="flex gap-3">
-                      <Avatar name={c.author.name} color={c.author.avatarColor} size="md" />
-                      <div
-                        className={cn(
-                          "min-w-0 flex-1 rounded-lg border px-3 py-2",
-                          c.kind === "PROGRESS_UPDATE" ? "border-blue-200 bg-blue-50/50" : "bg-surface",
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center gap-x-2 text-xs">
-                          <span className="font-semibold text-slate-900">{c.author.name}</span>
-                          {c.author.role === "ADMIN" && <span className="text-slate-500">Admin</span>}
-                          {c.kind === "PROGRESS_UPDATE" ? (
-                            <span className="inline-flex items-center gap-1 font-medium text-blue-700">
-                              <TrendingUp className="size-3" aria-hidden /> Progress update
-                            </span>
-                          ) : (
-                            <MessageSquare className="size-3 text-slate-400" aria-hidden />
-                          )}
-                          <span className="text-slate-400">
-                            <LocalTime value={c.createdAt} />
-                          </span>
-                        </div>
-                        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">{c.body}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {canComment(user, task) && !task.isArchived ? (
-                <div className="border-t pt-4">
-                  <CommentForm taskId={task.id} />
-                </div>
-              ) : (
-                open &&
-                !isAdmin && <p className="border-t pt-4 text-xs text-slate-500">Claim this task to join the discussion.</p>
+                <p className="text-sm text-slate-500">
+                  {open && !isAdmin
+                    ? "Claim this task to comment with the admin. Other employees cannot see that conversation."
+                    : "This conversation is only visible to the assigned employee and admins."}
+                </p>
               )}
             </CardBody>
           </Card>
@@ -231,7 +249,7 @@ export default async function TaskDetailPage({ params }: Params) {
                 isArchived: task.isArchived,
                 assignee: task.assignee ? { id: task.assignee.id, name: task.assignee.name } : null,
                 createdByName: task.createdBy.name,
-                commentCount: task.comments.length,
+                commentCount: mayDiscuss ? task.comments.length : 0,
                 attachmentCount: task.attachments.length,
               }}
             />

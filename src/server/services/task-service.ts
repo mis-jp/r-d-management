@@ -1,11 +1,13 @@
 import "server-only";
 import type { TaskStatus } from "@prisma/client";
-import { db, type TxClient } from "@/lib/db";
+import { db, dbTransaction, type TxClient } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import type { SessionUser } from "@/lib/auth/session";
+import { binCutoff } from "@/lib/bin";
+import { invalidateTasks } from "@/lib/cache";
 import { CLOSED_STATUSES, EMPLOYEE_STATUSES, STATUS_LABELS, TAG_COLORS } from "@/lib/constants";
 import { conflict, forbidden, invalid, notFound } from "@/lib/errors";
-import { canComment, canDeleteTask, canUpdateWork, canViewTask } from "@/lib/permissions";
+import { canComment, canDeleteTask, canRestoreTask, canUpdateWork, canViewTask, canViewTaskDiscussion } from "@/lib/permissions";
 import { resolveWorkState } from "@/lib/task-rules";
 import { formatDate } from "@/lib/utils";
 import type { CreateTaskInput, UpdateTaskInput } from "@/lib/validations/task";
@@ -61,7 +63,7 @@ async function loadTask(tx: TxClient, taskId: string) {
     where: { id: taskId },
     include: { assignee: { select: { id: true, name: true } } },
   });
-  if (!task) throw notFound("Task not found.");
+  if (!task || task.deletedAt) throw notFound("Task not found.");
   return task;
 }
 
@@ -72,8 +74,63 @@ async function loadTask(tx: TxClient, taskId: string) {
 /** Returns the task only if the viewer may see it; otherwise `null` (don't reveal existence). */
 export async function getTaskForViewer(viewer: SessionUser, taskKey: string) {
   const task = await getTaskByKey(taskKey);
-  if (!task || !canViewTask(viewer, task)) return null;
-  return task;
+  if (!task || task.deletedAt || !canViewTask(viewer, task)) return null;
+  if (canViewTaskDiscussion(viewer, task)) return task;
+  return {
+    ...task,
+    comments: [],
+    activities: task.activities.filter((entry) => entry.action !== "COMMENT_ADDED"),
+  };
+}
+
+export async function listCommentsForViewer(viewer: SessionUser, taskId: string) {
+  const task = await withDbRetry(() =>
+    db.task.findUnique({
+      where: { id: taskId },
+      select: { id: true, assigneeId: true, status: true, isArchived: true, deletedAt: true },
+    }),
+  );
+  if (!task || task.deletedAt || !canViewTask(viewer, task)) throw notFound("Task not found.");
+  if (!canViewTaskDiscussion(viewer, task)) return [];
+  return withDbRetry(() =>
+    db.comment.findMany({
+      where: { taskId: task.id },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        taskId: true,
+        authorId: true,
+        kind: true,
+        body: true,
+        createdAt: true,
+        author: { select: { name: true } },
+      },
+    }),
+  );
+}
+
+export async function listAttachmentsForViewer(viewer: SessionUser, taskId: string) {
+  const task = await withDbRetry(() =>
+    db.task.findUnique({
+      where: { id: taskId },
+      select: { id: true, assigneeId: true, status: true, isArchived: true, deletedAt: true },
+    }),
+  );
+  if (!task || task.deletedAt || !canViewTask(viewer, task)) throw notFound("Task not found.");
+  return withDbRetry(() =>
+    db.attachment.findMany({
+      where: { taskId: task.id },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        fileName: true,
+        mimeType: true,
+        sizeBytes: true,
+        createdAt: true,
+        uploadedBy: { select: { id: true, name: true } },
+      },
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -84,7 +141,7 @@ export async function createTask(actor: SessionUser, input: CreateTaskInput, fil
   requireAdmin(actor);
   files.forEach(validateUpload);
 
-  const task = await db.$transaction(async (tx) => {
+  const task = await dbTransaction(async (tx) => {
     const assignee =
       input.assignmentMode === "ASSIGN" && input.assigneeId ? await requireActiveEmployee(tx, input.assigneeId) : null;
     const taskKey = await nextTaskKey(tx);
@@ -141,12 +198,12 @@ export async function createTask(actor: SessionUser, input: CreateTaskInput, fil
 
 export async function updateTask(actor: SessionUser, input: UpdateTaskInput) {
   requireAdmin(actor);
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const task = await tx.task.findUnique({
       where: { id: input.taskId },
       include: { tags: { select: { id: true, name: true } } },
     });
-    if (!task) throw notFound("Task not found.");
+    if (!task || task.deletedAt) throw notFound("Task not found.");
 
     const tags = await resolveTags(tx, input["tagIds[]"], input.newTags);
     const updated = await tx.task.update({
@@ -212,7 +269,7 @@ export async function updateTask(actor: SessionUser, input: UpdateTaskInput) {
 
 export async function assignTask(actor: SessionUser, taskId: string, assigneeId: string, reason?: string) {
   requireAdmin(actor);
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const task = await loadTask(tx, taskId);
     if (task.isArchived) throw invalid("Unarchive the task before assigning it.");
     if (task.assigneeId === assigneeId) throw invalid("The task is already assigned to that employee.");
@@ -248,7 +305,7 @@ export async function assignTask(actor: SessionUser, taskId: string, assigneeId:
 
 export async function returnTaskToOpen(actor: SessionUser, taskId: string, reason?: string) {
   requireAdmin(actor);
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const task = await loadTask(tx, taskId);
     if (task.isArchived) throw invalid("Unarchive the task first.");
     if (!task.assigneeId) throw invalid("This task is already OPEN.");
@@ -280,8 +337,9 @@ export async function returnTaskToOpen(actor: SessionUser, taskId: string, reaso
 
 export async function setArchived(actor: SessionUser, taskId: string, archived: boolean) {
   requireAdmin(actor);
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const task = await loadTask(tx, taskId);
+    if (task.deletedAt) throw notFound("Task not found.");
     if (task.isArchived === archived) return;
     await tx.task.update({ where: { id: task.id }, data: { isArchived: archived } });
     await logActivity(tx, {
@@ -293,15 +351,78 @@ export async function setArchived(actor: SessionUser, taskId: string, archived: 
 }
 
 /**
- * Permanently deletes a task. Only the admin who created it may do so; everyone else is limited to
- * archiving. Comments, attachments, activity and notifications tied to the task cascade with it, so a
- * standalone TASK_DELETED entry (and a notification for the assignee) are written without a task link
- * to survive the deletion. Files are removed from storage after the database commit.
+ * Moves a task to the recycle bin. Comments, attachments, and history stay with the row
+ * so an admin can restore it for 30 days. After that, `purgeExpiredBinTasks` hard-deletes it.
  */
 export async function deleteTask(actor: SessionUser, taskId: string) {
   requireAdmin(actor);
+  if (!canDeleteTask(actor)) throw forbidden("Only admins can move tasks to the bin.");
 
-  const { task, storageKeys } = await db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
+    const found = await tx.task.findUnique({
+      where: { id: taskId },
+      include: { assignee: { select: { id: true, name: true } } },
+    });
+    if (!found || found.deletedAt) throw notFound("Task not found.");
+
+    const deletedAt = new Date();
+    await tx.task.update({
+      where: { id: found.id },
+      data: { deletedAt, deletedById: actor.id },
+    });
+    await logActivity(tx, {
+      actorId: actor.id,
+      taskId: found.id,
+      action: "TASK_BINNED",
+      newValue: { deletedAt: deletedAt.toISOString() },
+    });
+    await notify(tx, {
+      recipientIds: [found.assigneeId],
+      actorId: actor.id,
+      type: "TASK_UNASSIGNED",
+      taskId: found.id,
+      message: `${actor.name} moved ${found.taskKey}: ${found.title} to the recycle bin.`,
+    });
+    return { taskKey: found.taskKey };
+  });
+}
+
+/** Restores a binned task. Archived state is cleared so the task is visible again. */
+export async function restoreTaskFromBin(actor: SessionUser, taskId: string) {
+  requireAdmin(actor);
+  if (!canRestoreTask(actor)) throw forbidden("Only admins can restore tasks from the bin.");
+
+  return dbTransaction(async (tx) => {
+    const found = await tx.task.findUnique({
+      where: { id: taskId },
+      select: { id: true, taskKey: true, title: true, deletedAt: true, assigneeId: true },
+    });
+    if (!found || !found.deletedAt) throw notFound("That task is not in the bin.");
+
+    await tx.task.update({
+      where: { id: found.id },
+      data: { deletedAt: null, deletedById: null, isArchived: false },
+    });
+    await logActivity(tx, {
+      actorId: actor.id,
+      taskId: found.id,
+      action: "TASK_RESTORED",
+    });
+    if (found.assigneeId) {
+      await notify(tx, {
+        recipientIds: [found.assigneeId],
+        actorId: actor.id,
+        type: "TASK_ASSIGNED",
+        taskId: found.id,
+        message: `${actor.name} restored ${found.taskKey}: ${found.title} from the recycle bin.`,
+      });
+    }
+    return { taskKey: found.taskKey };
+  });
+}
+
+async function permanentlyDeleteBinnedTask(taskId: string, actorId?: string | null) {
+  const { storageKeys } = await dbTransaction(async (tx) => {
     const found = await tx.task.findUnique({
       where: { id: taskId },
       include: {
@@ -310,36 +431,48 @@ export async function deleteTask(actor: SessionUser, taskId: string) {
         _count: { select: { comments: true, attachments: true } },
       },
     });
-    if (!found) throw notFound("Task not found.");
-    if (!canDeleteTask(actor, found)) throw forbidden("Only the admin who created this task can delete it.");
+    if (!found || !found.deletedAt) return { storageKeys: [] as string[] };
 
+    const logActorId = actorId ?? found.deletedById;
     await tx.task.delete({ where: { id: found.id } });
-
-    await logActivity(tx, {
-      actorId: actor.id,
-      action: "TASK_DELETED",
-      oldValue: {
-        taskKey: found.taskKey,
-        title: found.title,
-        status: found.status,
-        assignee: found.assignee,
-        comments: found._count.comments,
-        attachments: found._count.attachments,
-      },
-    });
-    await notify(tx, {
-      recipientIds: [found.assigneeId],
-      actorId: actor.id,
-      type: "TASK_UNASSIGNED",
-      message: `${actor.name} deleted ${found.taskKey}: ${found.title}.`,
-    });
-
-    return { task: found, storageKeys: found.attachments.map((a) => a.storageKey) };
+    if (logActorId) {
+      await logActivity(tx, {
+        actorId: logActorId,
+        action: "TASK_DELETED",
+        oldValue: {
+          taskKey: found.taskKey,
+          title: found.title,
+          status: found.status,
+          assignee: found.assignee,
+          comments: found._count.comments,
+          attachments: found._count.attachments,
+        },
+      });
+    }
+    return { storageKeys: found.attachments.map((a) => a.storageKey) };
   });
 
-  // deleteUpload already ignores files that are missing, so a leftover file never fails the request.
   await Promise.all(storageKeys.map((key) => deleteUpload(key)));
-  return { taskKey: task.taskKey };
+}
+
+/** Permanently deletes binned tasks whose 30-day restore window has ended. */
+export async function purgeExpiredBinTasks() {
+  const cutoff = binCutoff();
+  const expired = await db.task.findMany({
+    where: { deletedAt: { lte: cutoff } },
+    select: { id: true, deletedById: true },
+    take: 40,
+  });
+  if (!expired.length) return 0;
+  for (const row of expired) {
+    await permanentlyDeleteBinnedTask(row.id, row.deletedById);
+  }
+  try {
+    invalidateTasks();
+  } catch {
+    // Page renders and mobile routes cannot call updateTag; the 30s cache TTL still expires.
+  }
+  return expired.length;
 }
 
 // ---------------------------------------------------------------------------
@@ -353,10 +486,10 @@ export async function deleteTask(actor: SessionUser, taskId: string) {
 export async function claimTask(actor: SessionUser, taskId: string) {
   if (actor.role !== "EMPLOYEE") throw forbidden("Admins assign tasks instead of claiming them.");
 
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const now = new Date();
     const result = await tx.task.updateMany({
-      where: { id: taskId, assigneeId: null, isArchived: false, status: "NOT_STARTED" },
+      where: { id: taskId, assigneeId: null, isArchived: false, deletedAt: null, status: "NOT_STARTED" },
       data: { assigneeId: actor.id, claimedAt: now },
     });
     if (result.count !== 1) {
@@ -392,7 +525,7 @@ export async function updateWork(
   taskId: string,
   change: { status?: TaskStatus; progress?: number },
 ) {
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const task = await loadTask(tx, taskId);
     if (!canUpdateWork(actor, task)) throw forbidden("Only the assignee or an admin can update this task.");
     if (task.isArchived) throw invalid("Archived tasks cannot be updated.");
@@ -474,7 +607,7 @@ export async function updateWork(
 }
 
 export async function logActualTime(actor: SessionUser, taskId: string, actualMinutes: number | undefined) {
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const task = await loadTask(tx, taskId);
     if (!canUpdateWork(actor, task)) throw forbidden("Only the assignee or an admin can log time on this task.");
     const value = actualMinutes ?? null;
@@ -502,9 +635,14 @@ export async function addComment(
   kind: "COMMENT" | "PROGRESS_UPDATE",
   body: string,
 ) {
-  return db.$transaction(async (tx) => {
+  return dbTransaction(async (tx) => {
     const task = await loadTask(tx, taskId);
-    if (!canComment(actor, task)) throw forbidden("Only the assignee or an admin can comment on this task.");
+    if (!canComment(actor, task) || !canViewTaskDiscussion(actor, task)) {
+      throw forbidden("Only the assigned employee or an admin can comment on this task.");
+    }
+    if (!task.assigneeId && actor.role !== "ADMIN") {
+      throw forbidden("Claim this task before commenting.");
+    }
 
     const comment = await tx.comment.create({
       data: { taskId: task.id, authorId: actor.id, kind, body },
@@ -526,7 +664,7 @@ export async function addComment(
         select: { id: true, role: true },
       });
       mentioned = users
-        .filter((u) => canViewTask({ id: u.id, role: u.role }, task))
+        .filter((u) => canViewTaskDiscussion({ id: u.id, role: u.role }, task))
         .map((u) => u.id);
       await notify(tx, {
         recipientIds: mentioned,
@@ -550,16 +688,24 @@ export async function addComment(
 
 export async function addAttachments(actor: SessionUser, taskId: string, files: File[]) {
   const task = await db.task.findUnique({ where: { id: taskId } });
-  if (!task) throw notFound("Task not found.");
+  if (!task || task.deletedAt) throw notFound("Task not found.");
   if (!canUpdateWork(actor, task)) throw forbidden("Only the assignee or an admin can add attachments.");
   files.forEach(validateUpload);
 
   const saved: Awaited<ReturnType<typeof saveUpload>>[] = [];
   try {
     for (const file of files) saved.push(await saveUpload(file));
-    await db.$transaction(async (tx) => {
+    await dbTransaction(async (tx) => {
       await tx.attachment.createMany({
-        data: saved.map((s) => ({ ...s, taskId: task.id, uploadedById: actor.id })),
+        data: saved.map((s) => ({
+          storageKey: s.storageKey,
+          fileName: s.fileName,
+          mimeType: s.mimeType,
+          sizeBytes: s.sizeBytes,
+          data: new Uint8Array(s.data),
+          taskId: task.id,
+          uploadedById: actor.id,
+        })),
       });
       await logActivities(
         tx,
@@ -570,6 +716,17 @@ export async function addAttachments(actor: SessionUser, taskId: string, files: 
           newValue: { fileName: s.fileName },
         })),
       );
+      const recipients =
+        actor.role === "ADMIN"
+          ? [task.assigneeId]
+          : await activeAdminIds(tx);
+      await notify(tx, {
+        recipientIds: recipients,
+        actorId: actor.id,
+        type: "COMMENT_ADDED",
+        taskId: task.id,
+        message: `${actor.name} attached ${saved.length === 1 ? saved[0]!.fileName : `${saved.length} files`} on ${task.taskKey}: ${task.title}`,
+      });
     });
   } catch (error) {
     await Promise.all(saved.map((s) => deleteUpload(s.storageKey)));
@@ -584,7 +741,7 @@ export async function removeAttachment(actor: SessionUser, attachmentId: string)
     actor.role === "ADMIN" || (attachment.uploadedById === actor.id && canUpdateWork(actor, attachment.task));
   if (!allowed) throw forbidden("You can only remove attachments you uploaded.");
 
-  await db.$transaction(async (tx) => {
+  await dbTransaction(async (tx) => {
     await tx.attachment.delete({ where: { id: attachment.id } });
     await logActivity(tx, {
       actorId: actor.id,
@@ -602,7 +759,7 @@ export async function getAttachmentForViewer(viewer: SessionUser, attachmentId: 
   const attachment = await withDbRetry(() =>
     db.attachment.findUnique({
       where: { id: attachmentId },
-      include: { task: { select: { assigneeId: true, status: true, isArchived: true } } },
+      include: { task: { select: { assigneeId: true, status: true, isArchived: true, deletedAt: true } } },
     }),
   );
   if (!attachment || !canViewTask(viewer, attachment.task)) return null;

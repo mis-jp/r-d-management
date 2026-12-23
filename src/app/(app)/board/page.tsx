@@ -4,7 +4,7 @@ import { Columns3, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { firstParam } from "@/lib/utils";
 import { parseTaskFilters } from "@/lib/validations/task";
-import { listTags, listTasksForView } from "@/server/repositories/task-repository";
+import { listFilterTags, listTasksForView } from "@/server/repositories/task-repository";
 import { listAssignableEmployees } from "@/server/repositories/user-repository";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -29,7 +29,7 @@ export default async function BoardPage({
 
   const [tasks, tags, employees] = await Promise.all([
     listTasksForView(user, isAdmin ? "board" : "mine", { ...filters, sort: filters.sort ?? "priority" }),
-    listTags(),
+    listFilterTags(),
     isAdmin ? listAssignableEmployees() : Promise.resolve(undefined),
   ]);
 

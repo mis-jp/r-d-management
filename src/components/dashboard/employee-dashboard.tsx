@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader, StatCard } from "@/components/ui/misc";
 import { RangeSelect } from "@/components/shared/url-controls";
-import { DonutChart, HorizontalBars, TrendChart } from "@/components/charts/charts";
+import { DonutChart, HorizontalBars, TrendChart } from "@/components/charts/charts-lazy";
 import { ActivityTimeline } from "@/components/tasks/activity-timeline";
 import { CompactTaskList } from "./compact-task-list";
 
