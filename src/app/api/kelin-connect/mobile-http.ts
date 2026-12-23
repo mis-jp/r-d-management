@@ -1,13 +1,27 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import type { SessionUser } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
-import { db } from "@/lib/db";
+import { dbFor } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import { CACHE_TAGS, userCacheTag } from "@/lib/cache";
 import { signSession, verifySession } from "@/lib/auth/token";
+import { hashPassword } from "@/lib/auth/password";
+import { AVATAR_COLORS } from "@/lib/constants";
+import {
+  resolveRequestDepartment,
+  sessionAllowsDepartment,
+  shouldAutoAdmin,
+  type Department,
+} from "@/lib/departments";
 import { userPublicSelect } from "@/server/repositories/user-repository";
 import { chooseKelinExchangeUser } from "@/lib/kelin-exchange-match";
+
+export type MobileSessionUser = SessionUser & { department: Department };
+
+/** Short names used in mobile error messages; R&D wording is unchanged for existing app builds. */
+const ACCOUNT_LABEL: Record<Department, string> = { rd: "R&D", creatives: "Creatives" };
 
 export type ApiOk<T> = { status: "success"; success: true; data: T };
 export type ApiErr = { status: "error"; success: false; message: string };
@@ -30,7 +44,7 @@ export function corsHeaders() {
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-RD-Session",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-RD-Session, X-Department",
   };
 }
 
@@ -110,11 +124,25 @@ export function getBearer(req: Request): string | null {
   return alt?.trim() || null;
 }
 
-function cachedMobileSessionUser(userId: string) {
+/**
+ * Department for this request: body `department`, then `X-Department` header.
+ * Missing means `rd` (older app builds); an unrecognised value is rejected with 403.
+ */
+export function requestDepartment(req: Request, body: Record<string, unknown> = {}): Department {
+  const department = resolveRequestDepartment(body.department, req.headers.get("x-department"));
+  if (!department) {
+    throw Object.assign(new Error("Project Monitoring is not available for this department."), {
+      status: 403,
+    });
+  }
+  return department;
+}
+
+function cachedMobileSessionUser(userId: string, department: Department) {
   return unstable_cache(
     () =>
       withDbRetry(() =>
-        db.user.findUnique({
+        dbFor(department).user.findUnique({
           where: { id: userId },
           select: {
             id: true,
@@ -128,16 +156,21 @@ function cachedMobileSessionUser(userId: string) {
           },
         }),
       ),
-    ["mobile-session-user", userId],
+    ["mobile-session-user", department, userId],
     { revalidate: 45, tags: [CACHE_TAGS.users, userCacheTag(userId)] },
   )();
 }
 
-export async function resolveMobileUser(req: Request): Promise<SessionUser | null> {
+/** A token only opens the department it was issued for; tokens without `dept` are R&D. */
+export async function resolveMobileUser(
+  req: Request,
+  department: Department = "rd",
+): Promise<MobileSessionUser | null> {
   const token = getBearer(req);
   const payload = await verifySession(token ?? undefined);
   if (!payload) return null;
-  const user = await cachedMobileSessionUser(payload.sub);
+  if (!sessionAllowsDepartment(payload.dept, department)) return null;
+  const user = await cachedMobileSessionUser(payload.sub, department);
   if (!user || !user.isActive || user.sessionVersion !== payload.ver) return null;
   return {
     id: user.id,
@@ -146,31 +179,38 @@ export async function resolveMobileUser(req: Request): Promise<SessionUser | nul
     role: user.role,
     jobTitle: user.jobTitle,
     avatarColor: user.avatarColor,
+    department,
   };
 }
 
-export async function requireMobileUser(req: Request): Promise<SessionUser> {
-  const user = await resolveMobileUser(req);
+export async function requireMobileUser(
+  req: Request,
+  department: Department = "rd",
+): Promise<MobileSessionUser> {
+  const user = await resolveMobileUser(req, department);
   if (!user) {
     throw Object.assign(new Error("Unauthorized."), { status: 401 });
   }
   return user;
 }
 
-export async function issueMobileSession(userId: string) {
+export async function issueMobileSession(userId: string, department: Department = "rd") {
+  const client = dbFor(department);
   const user = await withDbRetry(() =>
-    db.user.findUnique({
+    client.user.findUnique({
       where: { id: userId },
       select: { ...userPublicSelect, sessionVersion: true },
     }),
   );
   if (!user || !user.isActive) {
-    throw Object.assign(new Error("This R&D account is deactivated."), { status: 403 });
+    throw Object.assign(new Error(`This ${ACCOUNT_LABEL[department]} account is deactivated.`), {
+      status: 403,
+    });
   }
-  const token = await signSession({ sub: user.id, ver: user.sessionVersion });
+  const token = await signSession({ sub: user.id, ver: user.sessionVersion, dept: department });
   const expiresAt = new Date(Date.now() + 400 * 24 * 60 * 60 * 1000).toISOString();
   void withDbRetry(() =>
-    db.user.update({
+    client.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     }),
@@ -195,21 +235,50 @@ export function messageOf(err: unknown): string {
   return "Request failed";
 }
 
+function pickAvatarColor(seed: string) {
+  let hash = 0;
+  for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+}
+
+/** First Creatives login: create the account from HRIS data. Nobody knows the random password. */
+async function autoJoinCreatives(input: { email: string; employeeId: string | null; name: string }) {
+  const passwordHash = await hashPassword(randomBytes(32).toString("base64url"));
+  return dbFor("creatives").user.create({
+    data: {
+      name: input.name.slice(0, 120),
+      email: input.email,
+      employeeId: input.employeeId,
+      role: shouldAutoAdmin("creatives", input.employeeId) ? "ADMIN" : "EMPLOYEE",
+      passwordHash,
+      department: "Creatives",
+      avatarColor: pickAvatarColor(input.email),
+    },
+    select: { ...userPublicSelect, sessionVersion: true },
+  });
+}
+
 export async function findUserForKelinExchange(input: {
   emails: string[];
   employeeIds: string[];
+  department?: Department;
+  /** HRIS display name, used only when a Creatives account is auto-created. */
+  name?: string | null;
 }) {
+  const department = input.department ?? "rd";
+  const client = dbFor(department);
+  const label = ACCOUNT_LABEL[department];
   const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@")))];
   const employeeIds = [
     ...new Set(input.employeeIds.map((e) => e.trim().toUpperCase()).filter(Boolean)),
   ];
+  const accessRequired = () =>
+    Object.assign(new Error(`${label} access required. Ask your ${label} Admin to add you.`), { status: 403 });
 
-  if (!emails.length && !employeeIds.length) {
-    throw Object.assign(new Error("R&D access required. Ask your R&D Admin to add you."), { status: 403 });
-  }
+  if (!emails.length && !employeeIds.length) throw accessRequired();
 
   const rows = await withDbRetry(() =>
-    db.user.findMany({
+    client.user.findMany({
       where: {
         OR: [
           ...emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
@@ -223,24 +292,29 @@ export async function findUserForKelinExchange(input: {
   );
 
   const active = rows.filter((row) => row.isActive);
-  const chosen = chooseKelinExchangeUser(active, { emails, employeeIds });
+  let chosen = chooseKelinExchangeUser(active, { emails, employeeIds });
+  if (!chosen && !rows.length && department === "creatives") {
+    if (!emails.length) throw accessRequired();
+    const employeeId = employeeIds[0] ?? null;
+    const name = input.name?.trim() || employeeId || emails[0];
+    chosen = await autoJoinCreatives({ email: emails[0], employeeId, name });
+  }
   if (!chosen) {
     const deactivated = rows.some((row) => !row.isActive);
+    if (!deactivated && active.length <= 1) throw accessRequired();
     throw Object.assign(
       new Error(
         deactivated
-          ? "This R&D account is deactivated."
-          : active.length > 1
-            ? "R&D login matched more than one account. Ask your R&D Admin to check your email and employee ID."
-            : "R&D access required. Ask your R&D Admin to add you.",
+          ? `This ${label} account is deactivated.`
+          : `${label} login matched more than one account. Ask your ${label} Admin to check your email and employee ID.`,
       ),
       { status: 403 },
     );
   }
-  const token = await signSession({ sub: chosen.id, ver: chosen.sessionVersion });
+  const token = await signSession({ sub: chosen.id, ver: chosen.sessionVersion, dept: department });
   const expiresAt = new Date(Date.now() + 400 * 24 * 60 * 60 * 1000).toISOString();
   void withDbRetry(() =>
-    db.user.update({
+    client.user.update({
       where: { id: chosen.id },
       data: { lastLoginAt: new Date() },
     }),

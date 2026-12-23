@@ -14,8 +14,8 @@ const sans = Manrope({
 export const preferredRegion = "sin1";
 
 export const metadata: Metadata = {
-  title: { default: "R&D Management", template: "%s · R&D Management" },
-  description: "Task management for the Research & Development department.",
+  title: { default: "Project Monitoring", template: "%s · Project Monitoring" },
+  description: "Project monitoring for the R&D and Creatives departments.",
   icons: { icon: "/brand/kelin-mark.webp" },
 };
 

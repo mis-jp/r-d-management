@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { fromZodError, toActionError, type ActionResult, type FormState } from "@/lib/action-result";
 import { createSession, getCurrentUser, type SessionUser } from "@/lib/auth/session";
 import { invalidateTags, invalidateUsers } from "@/lib/cache";
+import { currentDepartment } from "@/lib/department-context";
 import { AppError } from "@/lib/errors";
 import { formToObject, idSchema } from "@/lib/validations/common";
 import {
@@ -112,7 +113,7 @@ export async function changePasswordAction(_prev: FormState, formData: FormData)
     if (!parsed.success) return fromZodError(parsed.error);
     const version = await users.changeOwnPassword(user, parsed.data.currentPassword, parsed.data.newPassword);
     // Other sessions are revoked by the version bump; keep this one signed in.
-    await createSession(user.id, version);
+    await createSession(user.id, version, await currentDepartment());
     refreshUsers(user.id);
     return { ok: true, message: "Password changed. Other sessions have been signed out." };
   } catch (error) {

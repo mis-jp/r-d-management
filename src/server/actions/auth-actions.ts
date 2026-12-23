@@ -7,6 +7,8 @@ import { checkRateLimit, resetRateLimit } from "@/lib/auth/rate-limit";
 import { createSession, destroySession } from "@/lib/auth/session";
 import { loginSchema } from "@/lib/validations/user";
 import { authenticate } from "@/server/services/user-service";
+import { chooseDepartment } from "@/lib/departments";
+import { departmentAccountsForUser } from "@/server/services/department-access";
 
 function safeNext(value: FormDataEntryValue | null): string {
   const next = typeof value === "string" ? value : "";
@@ -46,18 +48,22 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
       ok: false,
       error:
         result.reason === "inactive"
-          ? "This account has been deactivated. Contact your R&D administrator."
+          ? "This account has been deactivated. Contact your department administrator."
           : "Incorrect employee ID / email or password.",
     };
   }
 
   if (rateLimitEnabled) resetRateLimit(key);
+  let pickDepartment = false;
   try {
-    await createSession(result.userId, result.sessionVersion);
+    await createSession(result.userId, result.sessionVersion, result.department);
+    const accounts = await departmentAccountsForUser(result.department, result.userId);
+    pickDepartment = chooseDepartment(accounts, result.department).mode === "pick";
   } catch (error) {
     return loginFailure(error);
   }
-  redirect(safeNext(formData.get("next")));
+  const next = safeNext(formData.get("next"));
+  redirect(pickDepartment ? `/select-department?next=${encodeURIComponent(next)}` : next);
 }
 
 function loginFailure(error: unknown): FormState {

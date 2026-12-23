@@ -121,7 +121,7 @@ export function LoginForm({ next }: { next?: string }) {
       </Button>
 
       <p className="text-center text-xs leading-relaxed text-white/60">
-        Use the same password as Kelin Connect. Forgot it? Reset it there, or ask your R&amp;D administrator.
+        Use the same password as Kelin Connect. Forgot it? Reset it there, or ask your department administrator.
       </p>
     </form>
   );

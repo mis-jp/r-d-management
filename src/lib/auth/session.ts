@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { unstable_cache } from "next/cache";
-import { db } from "@/lib/db";
+import { dbFor } from "@/lib/db";
+import type { Department } from "@/lib/departments";
 import { withDbRetry } from "@/lib/db-retry";
 import { CACHE_TAGS, userCacheTag } from "@/lib/cache";
 import { SESSION_COOKIE, sessionCookieOptions, signSession, verifySession } from "./token";
@@ -18,8 +19,8 @@ export type SessionUser = {
   avatarColor: string | null;
 };
 
-export async function createSession(userId: string, sessionVersion: number) {
-  const token = await signSession({ sub: userId, ver: sessionVersion });
+export async function createSession(userId: string, sessionVersion: number, department: Department = "rd") {
+  const token = await signSession({ sub: userId, ver: sessionVersion, dept: department });
   const store = await cookies();
   store.set(SESSION_COOKIE, token, sessionCookieOptions());
 }
@@ -34,11 +35,11 @@ export async function destroySession() {
  * come from the database (cached briefly and invalidated on account/password changes),
  * never from the token or the browser.
  */
-function fetchSessionUser(userId: string) {
+function fetchSessionUser(userId: string, department: Department) {
   return unstable_cache(
     () =>
       withDbRetry(() =>
-        db.user.findUnique({
+        dbFor(department).user.findUnique({
           where: { id: userId },
           select: {
             id: true,
@@ -52,7 +53,7 @@ function fetchSessionUser(userId: string) {
           },
         }),
       ),
-    ["session-user", userId],
+    ["session-user", department, userId],
     { revalidate: 60, tags: [CACHE_TAGS.users, userCacheTag(userId)] },
   )();
 }
@@ -63,7 +64,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   if (!payload) return null;
 
   try {
-    const user = await fetchSessionUser(payload.sub);
+    const user = await fetchSessionUser(payload.sub, payload.dept);
     if (!user || !user.isActive || user.sessionVersion !== payload.ver) return null;
 
     return {

@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
+import { isDepartment, type Department } from "@/lib/departments";
 
 export const SESSION_COOKIE = "rd_session";
 
@@ -15,9 +16,13 @@ export type SessionPayload = {
   sub: string;
   /** Must match `User.sessionVersion`; bumping it revokes every existing session. */
   ver: number;
+  /** Department the token opens. Tokens signed without it verify as `rd`. */
+  dept?: Department;
   /** Unix seconds when the token was issued (from JWT `iat`). */
   iat?: number;
 };
+
+export type VerifiedSession = SessionPayload & { dept: Department };
 
 function getSecret(): Uint8Array {
   const secret = process.env.SESSION_SECRET;
@@ -38,7 +43,7 @@ export function sessionCookieOptions(maxAge = SESSION_MAX_AGE_SECONDS) {
 }
 
 export async function signSession(payload: SessionPayload): Promise<string> {
-  return new SignJWT({ ver: payload.ver })
+  return new SignJWT(payload.dept ? { ver: payload.ver, dept: payload.dept } : { ver: payload.ver })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.sub)
     .setIssuedAt()
@@ -46,14 +51,16 @@ export async function signSession(payload: SessionPayload): Promise<string> {
     .sign(getSecret());
 }
 
-export async function verifySession(token: string | undefined): Promise<SessionPayload | null> {
+export async function verifySession(token: string | undefined): Promise<VerifiedSession | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, getSecret(), { algorithms: ["HS256"] });
     if (typeof payload.sub !== "string" || typeof payload.ver !== "number") return null;
+    if (payload.dept !== undefined && !isDepartment(payload.dept)) return null;
     return {
       sub: payload.sub,
       ver: payload.ver,
+      dept: payload.dept ?? "rd",
       iat: typeof payload.iat === "number" ? payload.iat : undefined,
     };
   } catch {

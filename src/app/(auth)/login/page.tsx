@@ -68,13 +68,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           {/* Brand hero */}
           <section className="relative text-white lg:p-12 lg:pr-10">
             <BrandLogo className="h-auto w-[13.5rem] max-w-full sm:w-[16.5rem]" priority />
-            <p className="sr-only">R&amp;D Management</p>
+            <p className="sr-only">Project Monitoring</p>
 
             <h1 className="mt-6 max-w-xl font-display text-[2.25rem] leading-[1.05] tracking-tight drop-shadow-[0_2px_24px_rgba(0,0,0,0.45)] sm:mt-8 sm:text-5xl lg:text-[3.25rem]">
-              R&amp;D Management
+              Project Monitoring
             </h1>
             <p className="mt-3 max-w-md text-base leading-relaxed text-indigo-50/90 sm:mt-4 sm:text-lg">
-              Plan research work, claim open tasks, and ship progress — in one calm workspace for the department.
+              Plan project work, claim open tasks, and ship progress — in one calm workspace for your department.
             </p>
 
             <ul className="mt-10 hidden max-w-md space-y-3.5 lg:block">
@@ -95,7 +95,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </ul>
 
             <p className="mt-8 hidden text-xs text-white/60 lg:mt-10 lg:block">
-              Internal use · Research &amp; Development Department
+              Internal use · R&amp;D and Creatives Departments
             </p>
           </section>
 
@@ -127,7 +127,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </div>
 
             <p className="mt-6 text-center text-xs text-white/60 lg:hidden">
-              Internal use · Research &amp; Development Department
+              Internal use · R&amp;D and Creatives Departments
             </p>
           </main>
         </div>

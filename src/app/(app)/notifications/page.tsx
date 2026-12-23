@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import { Bell } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { CACHE_TAGS, notificationsCacheTag, toDate } from "@/lib/cache";
+import { CACHE_TAGS, cachedForDepartment, notificationsCacheTag, toDate } from "@/lib/cache";
 import { db } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import { firstParam } from "@/lib/utils";
 import { unreadCount } from "@/server/services/notification-service";
-import { unstable_cache } from "next/cache";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { Pagination } from "@/components/shared/pagination";
@@ -27,7 +26,7 @@ export default async function NotificationsPage({
   const filter = firstParam(params.filter) === "unread" ? "unread" : "all";
   const page = Math.max(1, Number(firstParam(params.page)) || 1);
   const [pageData, unread] = await Promise.all([
-    unstable_cache(
+    cachedForDepartment(
       async () => {
         const where = { recipientId: user.id, ...(filter === "unread" ? { isRead: false } : {}) };
         return withDbRetry(async () => {
@@ -46,7 +45,7 @@ export default async function NotificationsPage({
       },
       ["notifications-page", user.id, filter, String(page)],
       { revalidate: 30, tags: [CACHE_TAGS.notifications, notificationsCacheTag(user.id)] },
-    )(),
+    ),
     unreadCount(user.id),
   ]);
   const items = pageData.items.map((n) => ({ ...n, createdAt: toDate(n.createdAt) }));

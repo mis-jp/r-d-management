@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Role } from "@prisma/client";
 import {
+  ArrowLeftRight,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -34,12 +35,21 @@ export type ShellUser = { id: string; name: string; email: string; role: Role; a
 
 type Props = {
   user: ShellUser;
+  departmentLabel: string;
+  canSwitchDepartment: boolean;
   notificationSlot: React.ReactNode;
   initialCollapsed: boolean;
   children: React.ReactNode;
 };
 
-export function AppShell({ user, notificationSlot, initialCollapsed, children }: Props) {
+export function AppShell({
+  user,
+  departmentLabel,
+  canSwitchDepartment,
+  notificationSlot,
+  initialCollapsed,
+  children,
+}: Props) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -115,7 +125,7 @@ export function AppShell({ user, notificationSlot, initialCollapsed, children }:
           </button>
           <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
             <ol className="flex items-center gap-1.5 text-sm">
-              <li className="hidden text-slate-400 sm:block">R&amp;D</li>
+              <li className="hidden text-slate-400 sm:block">Project Monitoring · {departmentLabel}</li>
               <li className="hidden text-slate-300 sm:block" aria-hidden>
                 /
               </li>
@@ -125,7 +135,7 @@ export function AppShell({ user, notificationSlot, initialCollapsed, children }:
           <GlobalSearch role={user.role} />
           <ThemeToggle />
           {notificationSlot}
-          <UserMenu user={user} />
+          <UserMenu user={user} canSwitchDepartment={canSwitchDepartment} />
         </header>
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
           {children}
@@ -243,7 +253,7 @@ function NavSection({
   );
 }
 
-function UserMenu({ user }: { user: ShellUser }) {
+function UserMenu({ user, canSwitchDepartment }: { user: ShellUser; canSwitchDepartment: boolean }) {
   const router = useRouter();
   return (
     <DropdownMenu>
@@ -266,6 +276,11 @@ function UserMenu({ user }: { user: ShellUser }) {
         {user.role === "ADMIN" && (
           <DropdownMenuItem onSelect={() => router.push("/settings")}>
             <Settings /> Settings
+          </DropdownMenuItem>
+        )}
+        {canSwitchDepartment && (
+          <DropdownMenuItem onSelect={() => router.push("/select-department")}>
+            <ArrowLeftRight /> Switch department
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />

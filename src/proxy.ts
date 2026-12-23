@@ -18,7 +18,7 @@ export async function proxy(request: NextRequest) {
   if (session) {
     const response = NextResponse.next();
     if (sessionNeedsRefresh(session)) {
-      const token = await signSession({ sub: session.sub, ver: session.ver });
+      const token = await signSession({ sub: session.sub, ver: session.ver, dept: session.dept });
       response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
     }
     return response;

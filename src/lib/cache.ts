@@ -1,5 +1,7 @@
 import "server-only";
 import { revalidateTag, unstable_cache, updateTag } from "next/cache";
+import { currentDepartment, runInDepartment } from "@/lib/department-context";
+import type { Department } from "@/lib/departments";
 
 export const CACHE_TAGS = {
   tasks: "tasks",
@@ -14,7 +16,8 @@ export const notificationsCacheTag = (userId: string) => `notifications:${userId
 
 /**
  * Wrapper around Next.js `unstable_cache` with an optional hydrator so Date fields
- * survive JSON serialization cleanly.
+ * survive JSON serialization cleanly. Entries are keyed and scoped per department, so
+ * R&D and Creatives never share cached rows.
  */
 export function cachedQuery<Args extends unknown[], Result>(
   fn: (...args: Args) => Promise<Result>,
@@ -22,9 +25,25 @@ export function cachedQuery<Args extends unknown[], Result>(
   options: { revalidate: number; tags: string[] },
   hydrate?: (value: Result) => Result,
 ): (...args: Args) => Promise<Result> {
-  const cached = unstable_cache(fn, keyParts, options);
-  if (!hydrate) return cached;
-  return async (...args: Args) => hydrate(await cached(...args));
+  const cached = unstable_cache(
+    (department: Department, ...args: Args) => runInDepartment(department, () => fn(...args)),
+    keyParts,
+    options,
+  );
+  return async (...args: Args) => {
+    const value = await cached(await currentDepartment(), ...args);
+    return hydrate ? hydrate(value) : value;
+  };
+}
+
+/** `unstable_cache` for one-off queries, keyed and scoped by the current department. */
+export async function cachedForDepartment<Result>(
+  fn: () => Promise<Result>,
+  keyParts: string[],
+  options: { revalidate: number; tags: string[] },
+): Promise<Result> {
+  const department = await currentDepartment();
+  return unstable_cache(() => runInDepartment(department, fn), [...keyParts, department], options)();
 }
 
 export function toDate(value: Date | string): Date {

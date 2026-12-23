@@ -13,7 +13,7 @@ export default async function SettingsPage() {
   const tags = await listTags();
   return (
     <>
-      <PageHeader title="Settings" description="Workspace configuration for the R&D department." />
+      <PageHeader title="Settings" description="Workspace configuration for Project Monitoring." />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <TagManager tags={tags.map((t) => ({ id: t.id, name: t.name, color: t.color, count: t._count.tasks }))} />

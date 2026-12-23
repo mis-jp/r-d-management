@@ -77,5 +77,5 @@ export function titleForPath(pathname: string): string {
   );
   if (pathname.startsWith("/tasks/")) return "Task Details";
   if (pathname.startsWith("/employees/")) return "Employee Profile";
-  return all.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`))?.label ?? "R&D Management";
+  return all.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`))?.label ?? "Project Monitoring";
 }

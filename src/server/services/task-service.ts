@@ -2,6 +2,7 @@ import "server-only";
 import type { TaskStatus } from "@prisma/client";
 import { db, dbTransaction, type TxClient } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
+import { currentDepartment } from "@/lib/department-context";
 import type { SessionUser } from "@/lib/auth/session";
 import { binCutoff } from "@/lib/bin";
 import { invalidateTasks } from "@/lib/cache";
@@ -30,7 +31,8 @@ async function nextTaskKey(tx: TxClient): Promise<string> {
     INSERT INTO "Sequence" ("name", "value") VALUES ('task', 1)
     ON CONFLICT ("name") DO UPDATE SET "value" = "Sequence"."value" + 1
     RETURNING "value"`;
-  return `RD-${String(rows[0].value).padStart(3, "0")}`;
+  const prefix = (await currentDepartment()) === "creatives" ? "CR" : "RD";
+  return `${prefix}-${String(rows[0].value).padStart(3, "0")}`;
 }
 
 async function resolveTags(tx: TxClient, tagIds: string[], newTags: string[]) {

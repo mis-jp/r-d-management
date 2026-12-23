@@ -46,10 +46,20 @@ import {
   messageOf,
   ok,
   readJson,
+  requestDepartment,
   requireMobileUser,
   resolveMobileUser,
   statusOf,
+  type MobileSessionUser,
 } from "../mobile-http";
+import {
+  chooseDepartment,
+  DEPARTMENT_LABEL,
+  departmentFromHris,
+  type Department,
+} from "@/lib/departments";
+import { runInDepartment } from "@/lib/department-context";
+import { departmentAccountsFor } from "@/server/services/department-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -92,6 +102,13 @@ function collectEmployeeIds(body: Record<string, unknown>): string[] {
   push(body.workcode);
   push(body.WORKCODE);
   return out;
+}
+
+function collectName(body: Record<string, unknown>): string | null {
+  for (const v of [body.name, body.fullName, body.fullname, body.NAME, body.FULLNAME, body.employeeName]) {
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return null;
 }
 
 async function loadVisibleTask(user: SessionUser, idOrKey: string) {
@@ -180,23 +197,41 @@ function mapAttachment(a: {
   };
 }
 
-async function handle(req: NextRequest, ctx: Ctx) {
+/** Resolves the department once, then runs the action with every `db` call bound to it. */
+async function route(req: NextRequest, ctx: Ctx) {
   const { action } = await ctx.params;
   const key = normalizeAction(action);
   const contentType = req.headers.get("content-type") || "";
   const isMultipart = req.method !== "GET" && contentType.toLowerCase().includes("multipart/form-data");
   const body = req.method === "GET" || isMultipart ? {} : await readJson(req);
 
-  try {
-    if (key === "health" || key === "") {
-      return ok({
-        ok: true,
-        service: "rd-management-kelin",
-        source: "website-neon",
-        time: new Date().toISOString(),
-      });
-    }
+  if (key === "health" || key === "") {
+    return ok({
+      ok: true,
+      service: "rd-management-kelin",
+      source: "website-neon",
+      time: new Date().toISOString(),
+    });
+  }
 
+  let department: Department;
+  try {
+    department = requestDepartment(req, body);
+  } catch (err) {
+    return fail(statusOf(err), messageOf(err));
+  }
+  return runInDepartment(department, () => handle(req, action, key, isMultipart, body, department));
+}
+
+async function handle(
+  req: NextRequest,
+  action: string[] | undefined,
+  key: string,
+  isMultipart: boolean,
+  body: Record<string, unknown>,
+  department: Department,
+) {
+  try {
     if (
       key === "auth_kelin_exchange" ||
       key === "auth_from_kelin" ||
@@ -205,23 +240,45 @@ async function handle(req: NextRequest, ctx: Ctx) {
       const session = await findUserForKelinExchange({
         emails: collectEmails(body),
         employeeIds: collectEmployeeIds(body),
+        department,
+        name: collectName(body),
       });
       return ok(session);
     }
 
+    if (key === "my_departments" || key === "departments") {
+      const accounts = await departmentAccountsFor({
+        emails: collectEmails(body),
+        employeeIds: collectEmployeeIds(body),
+      });
+      const preferred = departmentFromHris(
+        typeof body.hrisDepartment === "string" ? body.hrisDepartment : null,
+      );
+      return ok({
+        departments: accounts.map((a) => ({
+          department: a.department,
+          label: DEPARTMENT_LABEL[a.department],
+          role: a.role,
+        })),
+        choice: chooseDepartment(accounts, preferred),
+      });
+    }
+
     if (key === "auth_me") {
-      const user = await resolveMobileUser(req);
+      const user = await resolveMobileUser(req, department);
       if (!user) return fail(401, "Unauthorized.");
       return ok({ user: mapUser({ ...user, isActive: true }) });
     }
 
     if (key === "home" || key === "bootstrap") {
-      let sessionUser = await resolveMobileUser(req);
+      let sessionUser: MobileSessionUser | null = await resolveMobileUser(req, department);
       let issued: { token: string; expiresAt: string } | null = null;
       if (!sessionUser) {
         const session = await findUserForKelinExchange({
           emails: collectEmails(body),
           employeeIds: collectEmployeeIds(body),
+          department,
+          name: collectName(body),
         });
         sessionUser = {
           id: session.user.id,
@@ -230,6 +287,7 @@ async function handle(req: NextRequest, ctx: Ctx) {
           role: session.user.role === "ADMIN" ? "ADMIN" : "EMPLOYEE",
           jobTitle: session.user.jobTitle ?? null,
           avatarColor: null,
+          department,
         };
         issued = { token: session.token, expiresAt: session.expiresAt };
       }
@@ -246,7 +304,7 @@ async function handle(req: NextRequest, ctx: Ctx) {
       });
     }
 
-    const user = await requireMobileUser(req);
+    const user = await requireMobileUser(req, department);
 
     switch (key) {
       case "users_list": {
@@ -503,9 +561,9 @@ async function handle(req: NextRequest, ctx: Ctx) {
 }
 
 export async function GET(req: NextRequest, ctx: Ctx) {
-  return handle(req, ctx);
+  return route(req, ctx);
 }
 
 export async function POST(req: NextRequest, ctx: Ctx) {
-  return handle(req, ctx);
+  return route(req, ctx);
 }

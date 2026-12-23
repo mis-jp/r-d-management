@@ -1,6 +1,8 @@
 import "server-only";
 import type { z } from "zod";
-import { db, dbTransaction, type TxClient } from "@/lib/db";
+import { db, dbFor, dbTransaction, type TxClient } from "@/lib/db";
+import { DEPARTMENTS } from "@/lib/departments";
+import { currentDepartment } from "@/lib/department-context";
 import type { SessionUser } from "@/lib/auth/session";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { AVATAR_COLORS } from "@/lib/constants";
@@ -52,30 +54,50 @@ async function assertOtherActiveAdmin(tx: TxClient, userId: string) {
   if (others === 0) throw invalid("You cannot remove the last active admin account.");
 }
 
-/** Sign in with email or employee ID (Flutter / Kelin Connect style). */
+/**
+ * Sign in with email or employee ID (Flutter / Kelin Connect style).
+ * Checks R&D first, then Creatives; the first department whose password matches wins.
+ */
 export async function authenticate(identifier: string, password: string) {
   const raw = identifier.trim();
   const byEmail = raw.includes("@");
-  const user = await withDbRetry(() =>
-    db.user.findUnique({
-      where: byEmail
-        ? { email: raw.toLowerCase() }
-        : { employeeId: raw.toUpperCase() },
-      select: { id: true, passwordHash: true, isActive: true, sessionVersion: true },
-    }),
-  );
-  const valid = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !valid) return { ok: false as const, reason: "invalid" as const };
-  if (!user.isActive) return { ok: false as const, reason: "inactive" as const };
-  await withDbRetry(() =>
-    db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
-  );
-  return { ok: true as const, userId: user.id, sessionVersion: user.sessionVersion };
+  let inactive = false;
+  for (const department of DEPARTMENTS) {
+    const client = dbFor(department);
+    let user: { id: string; passwordHash: string; isActive: boolean; sessionVersion: number } | null;
+    try {
+      user = await withDbRetry(() =>
+        client.user.findUnique({
+          where: byEmail
+            ? { email: raw.toLowerCase() }
+            : { employeeId: raw.toUpperCase() },
+          select: { id: true, passwordHash: true, isActive: true, sessionVersion: true },
+        }),
+      );
+    } catch (error) {
+      if (department === "rd") throw error;
+      console.error(`[auth] ${department} lookup skipped`, error);
+      continue;
+    }
+    const valid = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !valid) continue;
+    if (!user.isActive) {
+      inactive = true;
+      continue;
+    }
+    await withDbRetry(() =>
+      client.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
+    );
+    return { ok: true as const, userId: user.id, sessionVersion: user.sessionVersion, department };
+  }
+  return { ok: false as const, reason: inactive ? ("inactive" as const) : ("invalid" as const) };
 }
 
 export async function createUser(actor: SessionUser, input: z.infer<typeof createUserSchema>) {
   requireAdmin(actor);
   const passwordHash = await hashPassword(input.password);
+  const defaultDepartmentName =
+    (await currentDepartment()) === "creatives" ? "Creatives" : "Research & Development";
   return dbTransaction(async (tx) => {
     const employeeId = normalizeEmployeeId(input.employeeId);
     await ensureEmailAvailable(tx, input.email);
@@ -88,7 +110,7 @@ export async function createUser(actor: SessionUser, input: z.infer<typeof creat
         role: input.role,
         passwordHash,
         jobTitle: input.jobTitle ?? null,
-        department: input.department ?? "Research & Development",
+        department: input.department ?? defaultDepartmentName,
         phone: input.phone ?? null,
         bio: input.bio ?? null,
         avatarColor: input.avatarColor ?? pickAvatarColor(input.email),

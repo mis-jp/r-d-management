@@ -1,9 +1,8 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
 import type { NotificationType } from "@prisma/client";
 import { db, type TxClient } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
-import { CACHE_TAGS, notificationsCacheTag, toDate } from "@/lib/cache";
+import { CACHE_TAGS, cachedForDepartment, notificationsCacheTag, toDate } from "@/lib/cache";
 import {
   PREFERENCE_CONTROLLED_TYPES,
   parseNotificationPrefs,
@@ -51,18 +50,18 @@ export async function activeAdminIds(tx: TxClient): Promise<string[]> {
 }
 
 export function unreadCount(userId: string) {
-  return unstable_cache(
+  return cachedForDepartment(
     () =>
       withDbRetry(() =>
         db.notification.count({ where: { recipientId: userId, isRead: false } }),
       ),
     ["notifications-unread", userId],
     { revalidate: 30, tags: [CACHE_TAGS.notifications, notificationsCacheTag(userId)] },
-  )();
+  );
 }
 
 export async function recentNotifications(userId: string, take = 8) {
-  const rows = await unstable_cache(
+  const rows = await cachedForDepartment(
     () =>
       withDbRetry(() =>
         db.notification.findMany({
@@ -82,7 +81,7 @@ export async function recentNotifications(userId: string, take = 8) {
       ),
     ["notifications-recent", userId, String(take)],
     { revalidate: 30, tags: [CACHE_TAGS.notifications, notificationsCacheTag(userId)] },
-  )();
+  );
   return rows.map((n) => ({ ...n, createdAt: toDate(n.createdAt) }));
 }
 
